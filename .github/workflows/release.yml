@@ -1,0 +1,61 @@
+name: Release Windows Single-File Binary
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Build & verify test suite
+        shell: pwsh
+        run: |
+          dotnet build AirBridge.sln -c Release
+          dotnet run --project tests/AirBridge.Tests/AirBridge.Tests.csproj -c Release --no-build
+
+      - name: Publish single-file framework-dependent & self-contained builds
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+
+          dotnet publish src/AirBridge/AirBridge.csproj -c Release -r win-x64 `
+            --self-contained false `
+            -p:PublishSingleFile=true -p:DebugType=none -p:DebugSymbols=false `
+            -o out-fd
+          Copy-Item out-fd/AirBridge.exe dist/AirBridge-win-x64.exe
+
+          dotnet publish src/AirBridge/AirBridge.csproj -c Release -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=none -p:DebugSymbols=false `
+            -o out-sc
+          Copy-Item out-sc/AirBridge.exe dist/AirBridge-win-x64-self-contained.exe
+
+          Get-FileHash dist/*.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path dist/SHA256SUMS.txt -Encoding UTF8
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/AirBridge-win-x64.exe
+            dist/AirBridge-win-x64-self-contained.exe
+            dist/SHA256SUMS.txt

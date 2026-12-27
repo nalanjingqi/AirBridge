@@ -1,0 +1,1391 @@
+<Window x:Class="AirBridge.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{DynamicResource L.WindowTitle}"
+        Width="1120" Height="760"
+        MinWidth="920" MinHeight="640"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable, Microsoft YaHei UI, Segoe UI"
+        AllowDrop="True"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewDragOver="Window_PreviewDragOver"
+        PreviewDragLeave="Window_PreviewDragLeave"
+        Drop="Window_Drop"
+        Closing="Window_Closing"
+        StateChanged="Window_StateChanged">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="50"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0"
+                            CornerRadius="12"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Triggers>
+        <EventTrigger RoutedEvent="Window.Loaded">
+            <BeginStoryboard>
+                <Storyboard>
+                    <!-- Subtle Breathing Live Status Dots -->
+                    <DoubleAnimation Storyboard.TargetName="ServerPulseScale" Storyboard.TargetProperty="ScaleX" From="1" To="2.4" Duration="0:0:2.4" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="ServerPulseScale" Storyboard.TargetProperty="ScaleY" From="1" To="2.4" Duration="0:0:2.4" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="ServerPulseRing" Storyboard.TargetProperty="Opacity" From="0.55" To="0" Duration="0:0:2.4" RepeatBehavior="Forever"/>
+
+                    <DoubleAnimation Storyboard.TargetName="ClientPulseScale" Storyboard.TargetProperty="ScaleX" From="1" To="2.4" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="ClientPulseScale" Storyboard.TargetProperty="ScaleY" From="1" To="2.4" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="ClientPulseRing" Storyboard.TargetProperty="Opacity" From="0.6" To="0" Duration="0:0:2.0" RepeatBehavior="Forever"/>
+
+                    <!-- AirDrop Drag-Portal Concentric Ripples -->
+                    <DoubleAnimation Storyboard.TargetName="DropRadar1Scale" Storyboard.TargetProperty="ScaleX" From="0.88" To="2.0" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DropRadar1Scale" Storyboard.TargetProperty="ScaleY" From="0.88" To="2.0" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DropRadar1" Storyboard.TargetProperty="Opacity" From="0.55" To="0" Duration="0:0:2.0" RepeatBehavior="Forever"/>
+
+                    <DoubleAnimation Storyboard.TargetName="DropRadar2Scale" Storyboard.TargetProperty="ScaleX" From="0.88" To="2.0" BeginTime="0:0:1.0" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DropRadar2Scale" Storyboard.TargetProperty="ScaleY" From="0.88" To="2.0" BeginTime="0:0:1.0" Duration="0:0:2.0" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="DropRadar2" Storyboard.TargetProperty="Opacity" From="0.55" To="0" BeginTime="0:0:1.0" Duration="0:0:2.0" RepeatBehavior="Forever"/>
+
+                    <!-- Sparkline Leading Dot Pulse -->
+                    <DoubleAnimation Storyboard.TargetName="TipHaloScale" Storyboard.TargetProperty="ScaleX" From="0.85" To="2.2" Duration="0:0:1.8" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="TipHaloScale" Storyboard.TargetProperty="ScaleY" From="0.85" To="2.2" Duration="0:0:1.8" RepeatBehavior="Forever">
+                        <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                    </DoubleAnimation>
+                    <DoubleAnimation Storyboard.TargetName="SparklineTipHalo" Storyboard.TargetProperty="Opacity" From="0.55" To="0" Duration="0:0:1.8" RepeatBehavior="Forever"/>
+                </Storyboard>
+            </BeginStoryboard>
+        </EventTrigger>
+    </Window.Triggers>
+
+    <Border x:Name="RootChromeContainer" Background="{DynamicResource BgBrush}" BorderBrush="{DynamicResource WindowOuterBorderBrush}" BorderThickness="1">
+        <Grid>
+            <!-- APPLE MACOS SEQUOIA TWO-PANE SHELL (Unified Sidebar + Focused Workspace) -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="264"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT MACOS UNIFIED SIDEBAR -->
+                <Border Grid.Column="0" Background="{DynamicResource SidebarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,1,0">
+                    <Grid Margin="14,14,14,12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Brand & Live Device Status -->
+                        <StackPanel Grid.Row="0" Margin="2,0,2,14">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Image x:Name="BrandLogoImage" Width="28" Height="28" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="AirBridge" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                        <Grid Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,5,0">
+                                            <Ellipse x:Name="ServerPulseRing" Width="7" Height="7" Fill="{DynamicResource GreenBrush}" RenderTransformOrigin="0.5,0.5">
+                                                <Ellipse.RenderTransform>
+                                                    <ScaleTransform x:Name="ServerPulseScale" ScaleX="1" ScaleY="1"/>
+                                                </Ellipse.RenderTransform>
+                                            </Ellipse>
+                                            <Ellipse x:Name="ServerDot" Width="6" Height="6" Fill="{DynamicResource GreenBrush}"/>
+                                        </Grid>
+                                        <TextBlock x:Name="ServerStatusText" Text="{DynamicResource L.StatusStarting}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Clickable Connected iPhone Status Pill -->
+                            <Button Style="{StaticResource IconButton}" Width="Auto" Height="Auto" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    Margin="0,12,0,0" Click="OpenDevicesModal_Click" ToolTip="{DynamicResource L.TipDevices}" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Border x:Name="ClientStatusPill" Padding="10,7" CornerRadius="10" Background="{DynamicResource OrangeSoftBrush}">
+                                    <DockPanel>
+                                        <Path DockPanel.Dock="Right" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="6" Height="9" VerticalAlignment="Center" Opacity="0.6"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Grid Width="10" Height="10" VerticalAlignment="Center" Margin="0,0,7,0">
+                                                <Ellipse x:Name="ClientPulseRing" Width="8" Height="8" Fill="{DynamicResource GreenBrush}" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                                                    <Ellipse.RenderTransform>
+                                                        <ScaleTransform x:Name="ClientPulseScale" ScaleX="1" ScaleY="1"/>
+                                                    </Ellipse.RenderTransform>
+                                                </Ellipse>
+                                                <Ellipse x:Name="ClientStatusDot" Width="7" Height="7" Fill="{DynamicResource OrangeBrush}"/>
+                                            </Grid>
+                                            <TextBlock x:Name="ConnectedClientsText" Text="{DynamicResource L.WaitingIphone}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OrangeBrush}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Primary Vertical macOS Navigation (Animated Sliding Pill) -->
+                        <Grid x:Name="NavHostGrid" Grid.Row="1" SizeChanged="NavHostGrid_SizeChanged" Margin="0,0,0,10">
+                            <!-- Vertical Sliding Apple Blue Selection Pill -->
+                            <Border x:Name="NavIndicatorBorder"
+                                    VerticalAlignment="Top"
+                                    Height="36"
+                                    CornerRadius="9"
+                                    Background="{DynamicResource AccentBrush}">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="NavIndicatorY" Y="0"/>
+                                </Border.RenderTransform>
+                            </Border>
+
+                            <StackPanel>
+                                <RadioButton x:Name="NavSendRadio" GroupName="MainNav" IsChecked="True" Style="{StaticResource SidebarNavRadio}" Checked="NavTab_Checked">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Padding="6,1" CornerRadius="999" Background="{DynamicResource NavBadgeBgBrush}" VerticalAlignment="Center">
+                                            <TextBlock x:Name="SendCountBadge" Text="0" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 8,13 V 3 M 4,7 L 8,3 L 12,7 M 2,14 H 14"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                  StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                            <TextBlock Text="{DynamicResource L.NavSend}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavReceiveRadio" GroupName="MainNav" Style="{StaticResource SidebarNavRadio}" Margin="0,2,0,0" Checked="NavTab_Checked">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Padding="6,1" CornerRadius="999" Background="{DynamicResource NavBadgeBgBrush}" VerticalAlignment="Center">
+                                            <TextBlock x:Name="ReceiveCountBadge" Text="0" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 8,2 V 12 M 4,8 L 8,12 L 12,8 M 2,14 H 14"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                  StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                            <TextBlock x:Name="ReceiveTabLabel" Text="{DynamicResource L.NavReceive}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavLibraryRadio" GroupName="MainNav" Style="{StaticResource SidebarNavRadio}" Margin="0,2,0,0" Checked="NavTab_Checked">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Padding="6,1" CornerRadius="999" Background="{DynamicResource NavBadgeBgBrush}" VerticalAlignment="Center">
+                                            <TextBlock x:Name="LibraryCountBadge" Text="0" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,4.5 C 2,3.7 2.7,3 3.5,3 H 7 L 8.5,5 H 13.5 C 14.3,5 15,5.7 15,6.5 V 12.5 C 15,13.3 14.3,14 13.5,14 H 3.5 C 2.7,14 2,13.3 2,12.5 Z"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                            <TextBlock Text="{DynamicResource L.NavLibrary}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </RadioButton>
+
+                                <RadioButton x:Name="NavTextRadio" GroupName="MainNav" Style="{StaticResource SidebarNavRadio}" Margin="0,2,0,0" Checked="NavTab_Checked">
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Padding="6,1" CornerRadius="999" Background="{DynamicResource NavBadgeBgBrush}" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TextCountBadge" Text="0" FontSize="10.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 5,3 H 11 V 5 H 5 Z M 3,4 H 5 M 11,4 H 13 V 15 H 3 V 4 M 6,9 H 10 M 6,12 H 9"
+                                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                                  StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                  Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                            <TextBlock Text="{DynamicResource L.NavClipboard}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </RadioButton>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Secondary Sidebar Tools (Clean macOS Section) -->
+                        <StackPanel Grid.Row="2" VerticalAlignment="Top">
+                            <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="6,2,6,10"/>
+                            <TextBlock Text="{DynamicResource L.SidebarTools}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="10,0,0,5"/>
+
+                            <Button Style="{StaticResource SidebarToolButton}" Click="OpenPeerRadarModal_Click" ToolTip="{DynamicResource L.TipRadar}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 8,8 m -6,0 a 6,6 0 1,0 12,0 a 6,6 0 1,0 -12,0 M 8,8 m -3,0 a 3,3 0 1,0 6,0 a 3,3 0 1,0 -6,0 M 8,8 L 12.5,3.5"
+                                          Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                    <TextBlock x:Name="PeerRadarLabel" Text="{DynamicResource L.BtnRadar}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource SidebarToolButton}" Click="OpenDiagnosticsModal_Click" ToolTip="{DynamicResource L.TipDiagnostics}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 2,9 H 5 L 7,4 L 10,14 L 12,9 H 15"
+                                          Stroke="{DynamicResource GreenBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="14" Height="14" Stretch="Uniform" Margin="0,0,9,0"/>
+                                    <TextBlock Text="{DynamicResource L.BtnDiagnostics}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource SidebarToolButton}" Click="OpenShortcutsModal_Click" ToolTip="{DynamicResource L.TipShortcuts}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 7,1 L 1,9 H 6 L 5,15 L 11,7 H 6 Z" Fill="{DynamicResource AccentBrush}" Width="12" Height="14" Stretch="Uniform" Margin="1,0,10,0"/>
+                                    <TextBlock Text="{DynamicResource L.BtnShortcuts}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- Compact Apple Quick-Pair Card (QR + Address + 6-Digit PIN) -->
+                        <Border Grid.Row="3" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="16" Padding="12" Effect="{StaticResource CardShadow}">
+                            <StackPanel>
+                                <!-- Pure White Crisp QR Card -->
+                                <Border Background="White" CornerRadius="12" Padding="8" Width="154" Height="154" HorizontalAlignment="Center" Effect="{StaticResource QrShadow}">
+                                    <Image x:Name="QrCodeImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                </Border>
+
+                                <TextBlock Text="{DynamicResource L.QrScanShort}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,8,0,8"/>
+
+                                <!-- Compact Address Row -->
+                                <Border Background="{DynamicResource Surface2Brush}" CornerRadius="9" Padding="8,5,4,5">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Style="{StaticResource IconButton}" Width="24" Height="22" Click="CopyUrl_Click" ToolTip="{DynamicResource L.TipCopyUrl}">
+                                                    <Path Data="M 4,4 H 12 V 12 H 4 Z M 2,8 V 2 H 8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeLineJoin="Round" Width="11.5" Height="11.5" Stretch="Uniform"/>
+                                                </Button>
+                                                <Button Style="{StaticResource IconButton}" Width="24" Height="22" Click="OpenInBrowser_Click" ToolTip="{DynamicResource L.TipOpenBrowser}">
+                                                    <Path Data="M 7,3 H 3 V 13 H 13 V 9 M 9,2 H 14 V 7 M 14,2 L 7,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="11.5" Height="11.5" Stretch="Uniform"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <TextBlock x:Name="LanUrlText" Text="http://airbridge.local:9527"
+                                                       FontFamily="Cascadia Mono, Consolas" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource UrlTextBrush}" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" Margin="0,0,4,0"/>
+                                        </DockPanel>
+                                        <TextBlock x:Name="SecondaryAddressText" Text="IP: 127.0.0.1"
+                                                   FontFamily="Cascadia Mono, Consolas" FontSize="9.5"
+                                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,1,0,0"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Compact 6-Digit PIN Row (Click digits to copy) -->
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="30" Margin="5,0,0,0" Click="RegeneratePin_Click" ToolTip="{DynamicResource L.BtnRefresh}">
+                                        <Path Data="M 12,4 A 5.5,5.5 0 1 0 13.5,9.5 M 12,1.5 V 4.5 H 9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                                    </Button>
+                                    <UniformGrid x:Name="PinDigitsGrid" Columns="6" HorizontalAlignment="Stretch" Cursor="Hand" MouseLeftButtonUp="CopyPinCard_MouseUp" ToolTip="{DynamicResource L.TipCopyPin}">
+                                        <Border Style="{StaticResource PinTileBorder}">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale0" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit0" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border Style="{StaticResource PinTileBorder}">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale1" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit1" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border Style="{StaticResource PinTileBorder}">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale2" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit2" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border Style="{StaticResource PinTileBorder}">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale3" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit3" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border Style="{StaticResource PinTileBorder}">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale4" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit4" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <Border Style="{StaticResource PinTileBorder}" Margin="0">
+                                            <Border.RenderTransform><ScaleTransform x:Name="PinTileScale5" ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+                                            <TextBlock x:Name="PinDigit5" Text="0" FontFamily="Cascadia Mono, Consolas" FontSize="14.5" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </UniformGrid>
+                                </DockPanel>
+
+                                <!-- Subtle Compact Firewall Status Strip -->
+                                <Button x:Name="FirewallButton" Margin="0,8,0,0" Height="27" Padding="8,0" Style="{StaticResource SidebarToolButton}" HorizontalContentAlignment="Center" Click="AllowFirewall_Click">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Path x:Name="FirewallIcon" Data="M 8,1 L 14,3.5 V 8 C 14,11.8 11.4,14.8 8,16 C 4.6,14.8 2,11.8 2,8 V 3.5 Z"
+                                              Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="11.5" Height="12.5" Stretch="Uniform" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="FirewallButtonText" Text="{DynamicResource L.FirewallAllowBtn}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- RIGHT FOCUSED APPLE WORKSPACE -->
+                <Grid Grid.Column="1" Background="{DynamicResource BgBrush}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="52"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- MINIMALIST MACOS TOOLBAR HEADER -->
+                    <Border Grid.Row="0" Background="{DynamicResource TitleBarBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1" Padding="24,0,12,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Active View Title -->
+                            <TextBlock x:Name="CurrentPageTitleText" Grid.Column="0" Text="{DynamicResource L.NavSend}" FontSize="16.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+
+                            <!-- Clean Minimal Utility Trio + Window Controls -->
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Button x:Name="LanguageCycleButton" Style="{StaticResource IconButton}" Width="Auto" Height="28" Margin="0,0,4,0" Click="CycleLanguage_Click" ToolTip="{DynamicResource L.TipLanguage}">
+                                    <StackPanel Orientation="Horizontal" Margin="8,0">
+                                        <Path Data="M 8,1 A 7,7 0 1 0 8,15 A 7,7 0 1 0 8,1 Z M 1,8 H 15 M 8,1 C 5.5,3.5 5.5,12.5 8,15 C 10.5,12.5 10.5,3.5 8,1"
+                                              Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.35" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="LanguagePillText" Text="中文" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="ThemeToggleButton" Style="{StaticResource IconButton}" Margin="0,0,2,0" Click="ToggleTheme_Click" ToolTip="{DynamicResource L.TipTheme}">
+                                    <Path x:Name="ThemeToggleIcon"
+                                          Data="M 12,3 A 9,9 0 1 0 21,12 A 7,7 0 0 1 12,3 Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.6" StrokeLineJoin="Round" Width="14.5" Height="14.5" Stretch="Uniform"/>
+                                </Button>
+
+                                <Button Style="{StaticResource IconButton}" Margin="0,0,6,0" Click="OpenSettingsModal_Click" ToolTip="{DynamicResource L.TipSettings}">
+                                    <Path Data="M 12,8.5 A 3.5,3.5 0 1 0 12,15.5 A 3.5,3.5 0 1 0 12,8.5 Z M 19.4,15 A 1.65,1.65 0 0 0 19.7,16.8 L 19.8,16.9 A 2,2 0 1 1 16.9,19.8 L 16.8,19.7 A 1.65,1.65 0 0 0 15,19.4 A 1.65,1.65 0 0 0 14,20.9 V 21 A 2,2 0 1 1 10,21 V 20.9 A 1.65,1.65 0 0 0 8.9,19.4 A 1.65,1.65 0 0 0 7.1,19.7 L 7,19.8 A 2,2 0 1 1 4.2,16.9 L 4.3,16.8 A 1.65,1.65 0 0 0 4.6,15 A 1.65,1.65 0 0 0 3.1,14 H 3 A 2,2 0 1 1 3,10 H 3.1 A 1.65,1.65 0 0 0 4.6,8.9 A 1.65,1.65 0 0 0 4.3,7.1 L 4.2,7 A 2,2 0 1 1 7.1,4.2 L 7.2,4.3 A 1.65,1.65 0 0 0 9,4.6 A 1.65,1.65 0 0 0 10,3.1 V 3 A 2,2 0 1 1 14,3 V 3.1 A 1.65,1.65 0 0 0 15,4.6 A 1.65,1.65 0 0 0 16.8,4.3 L 16.9,4.2 A 2,2 0 1 1 19.8,7.1 L 19.7,7.2 A 1.65,1.65 0 0 0 19.4,9 A 1.65,1.65 0 0 0 20.9,10 H 21 A 2,2 0 1 1 21,14 H 20.9 A 1.65,1.65 0 0 0 19.4,15 Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.6" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform"/>
+                                </Button>
+
+                                <Border Width="1" Height="16" Background="{DynamicResource BorderBrushSubtle}" Margin="2,0,6,0"/>
+
+                                <Button Style="{StaticResource IconButton}" Click="MinimizeWindow_Click" ToolTip="{DynamicResource L.TipMinimize}">
+                                    <Path Data="M 0,5 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.35" Width="10" Height="10"/>
+                                </Button>
+                                <Button Style="{StaticResource IconButton}" Click="MaximizeWindow_Click" ToolTip="{DynamicResource L.TipMaximize}">
+                                    <Path x:Name="MaxRestoreIcon" Data="M 1,1 H 9 V 9 H 1 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.25" Width="10" Height="10"/>
+                                </Button>
+                                <Button Style="{StaticResource CloseIconButton}" Click="CloseWindow_Click" ToolTip="{DynamicResource L.TipClose}">
+                                    <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="10" Height="10"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- MAIN CONTENT PANELS -->
+                    <Grid Grid.Row="1" Margin="24,18,24,10">
+                        <!-- PANEL 1: SEND TO IPHONE -->
+                        <Border x:Name="PanelSend" Background="Transparent">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="PanelSendY" Y="0"/>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Minimal Apple AirDrop Action Bar -->
+                                <Border Grid.Row="0" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="16" Padding="18,15" Margin="0,0,0,16" Effect="{StaticResource CardShadow}">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource PillPrimaryButton}" Click="PickFiles_Click">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Path Data="M 8,3 V 13 M 3,8 H 13" Stroke="White" StrokeThickness="1.9" StrokeStartLineCap="Round" Width="11.5" Height="11.5" Stretch="Uniform" Margin="0,0,6,0"/>
+                                                    <TextBlock Text="{DynamicResource L.BtnPickFiles}"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button Style="{StaticResource PillSecondaryButton}" Margin="7,0,0,0" Click="PickFolder_Click">
+                                                <TextBlock Text="{DynamicResource L.BtnPickFolder}"/>
+                                            </Button>
+                                            <Button Style="{StaticResource PillSecondaryButton}" Margin="7,0,0,0" Click="PasteScreenshot_Click">
+                                                <TextBlock Text="{DynamicResource L.BtnPasteShot}"/>
+                                            </Button>
+                                            <Button Content="{DynamicResource L.BtnClear}" Style="{StaticResource DangerButton}" Padding="11,7.5" Margin="7,0,0,0" Click="ClearShared_Click"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                            <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,12,0">
+                                                <Path Data="M 12,16 V 7 M 8.5,10.5 L 12,7 L 15.5,10.5 M 5,18 H 19"
+                                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="20" Height="20" Stretch="Uniform"/>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{DynamicResource L.HeroSendTitle}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{DynamicResource L.HeroSendSub}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- Shared Items List -->
+                                <Grid Grid.Row="1">
+                                    <Border x:Name="SharedEmptyHint" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="18">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="64" Height="64" CornerRadius="20" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                                <Path Data="M 12,17 V 7 M 8,11 L 12,7 L 16,11 M 5,20 H 19"
+                                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="26" Height="26" Stretch="Uniform"/>
+                                            </Border>
+                                            <TextBlock Text="{DynamicResource L.SendEmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource L.SendEmptySub}" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
+                                                <Border Style="{StaticResource KbdHintBadge}" Margin="0,0,8,0">
+                                                    <TextBlock Text="{DynamicResource L.KbdDropHint}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                </Border>
+                                                <Border Style="{StaticResource KbdHintBadge}">
+                                                    <TextBlock Text="{DynamicResource L.KbdShotHint}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource AccentBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="SharedItemsControl">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource InteractiveFileCard}">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Content="{DynamicResource L.BtnLightbox}" Style="{StaticResource AccentSoftButton}" Padding="10,5" Margin="0,0,6,0" Visibility="{Binding PreviewButtonVisibility}" Tag="{Binding FullPath}" Click="OpenSharedLightbox_Click"/>
+                                                                <Button Content="{DynamicResource L.BtnLocate}" Style="{StaticResource SecondaryButton}" Padding="10,5" Tag="{Binding FullPath}" Click="LocateFile_Click"/>
+                                                                <Button Content="{DynamicResource L.BtnRemove}" Style="{StaticResource DangerButton}" Padding="10,5" Margin="6,0,0,0" Tag="{Binding Id}" Click="RemoveSharedItem_Click"/>
+                                                            </StackPanel>
+
+                                                            <Grid DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,12,0">
+                                                                <Border CornerRadius="10" Background="{Binding BadgeBgBrush}" Visibility="{Binding VectorBadgeVisibility}">
+                                                                    <TextBlock Text="{Binding TypeShortLabel}" FontSize="11" FontWeight="Bold" Foreground="{Binding BadgeFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                </Border>
+                                                                <Border CornerRadius="10" ClipToBounds="True" Visibility="{Binding ThumbnailVisibility}" Cursor="Hand" Tag="{Binding FullPath}" MouseLeftButtonUp="SharedThumb_MouseUp" ToolTip="{DynamicResource L.TipViewFullImage}">
+                                                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                                                </Border>
+                                                            </Grid>
+
+                                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- PANEL 2: RECEIVED FROM IPHONE -->
+                        <Border x:Name="PanelReceive" Visibility="Collapsed" Background="Transparent">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="PanelReceiveY" Y="0"/>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Clean Save Destination Card -->
+                                <Border Grid.Row="0" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="14" Padding="15,11" Margin="0,0,0,12">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="{DynamicResource L.BtnChangeDir}" Style="{StaticResource SecondaryButton}" Click="ChangeSaveDir_Click"/>
+                                            <Button Content="{DynamicResource L.BtnOpenFolder}" Style="{StaticResource PrimaryButton}" Margin="7,0,0,0" Click="OpenSaveDir_Click"/>
+                                            <Button Content="{DynamicResource L.BtnClearRecords}" Style="{StaticResource SecondaryButton}" Margin="7,0,0,0" Click="ClearReceived_Click"/>
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{DynamicResource L.SaveDirLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                                <Border x:Name="DiskSpacePill" Margin="8,0,0,0" Padding="7,1.5" CornerRadius="999" Background="{DynamicResource GreenSoftBrush}">
+                                                    <TextBlock x:Name="DiskSpaceText" Text="..." FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource GreenBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock x:Name="SaveDirText" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- Spotlight Search + Segmented Category Chips -->
+                                <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                                    <Border Style="{StaticResource SearchShellBorder}" Margin="0,0,0,9">
+                                        <DockPanel>
+                                            <Path DockPanel.Dock="Left" Data="M 7,1 A 6,6 0 1 0 7,13 A 6,6 0 1 0 7,1 Z M 11.5,11.5 L 15,15"
+                                                  Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round"
+                                                  Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <Button x:Name="ClearReceivedSearchBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
+                                                    Visibility="Collapsed" Click="ClearReceivedSearch_Click" ToolTip="{DynamicResource L.TipClearSearch}">
+                                                <Path Data="M 2,2 L 8,8 M 8,2 L 2,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" Width="8" Height="8"/>
+                                            </Button>
+                                            <TextBox x:Name="ReceivedSearchBox" Height="34" Style="{StaticResource HintTextBox}"
+                                                     Tag="{DynamicResource L.ReceivedSearchHint}"
+                                                     TextChanged="ReceivedFilter_Changed"/>
+                                        </DockPanel>
+                                    </Border>
+                                    <WrapPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="RecvCatFilter" Tag="all" IsChecked="True" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatAll}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="照片" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatPhoto}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="视频" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatVideo}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="音频" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatAudio}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="文档" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatDoc}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="压缩包" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatArchive}" Checked="ReceivedCategoryChip_Checked"/>
+                                        <RadioButton GroupName="RecvCatFilter" Tag="其他" Style="{StaticResource FilterChipRadio}" Content="{DynamicResource L.CatOther}" Checked="ReceivedCategoryChip_Checked"/>
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <Grid Grid.Row="2">
+                                    <Border x:Name="ReceivedEmptyHint" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="18">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="64" Height="64" CornerRadius="20" Background="{DynamicResource GreenSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                                <Path Data="M 12,5 V 15 M 8,11 L 12,15 L 16,11 M 5,19 H 19"
+                                                      Stroke="{DynamicResource GreenBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                      Width="26" Height="26" Stretch="Uniform"/>
+                                            </Border>
+                                            <TextBlock x:Name="ReceivedEmptyTitleText" Text="{DynamicResource L.ReceiveEmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource L.ReceiveEmptySub}" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="ReceivedItemsControl">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource InteractiveFileCard}">
+                                                        <StackPanel>
+                                                            <DockPanel>
+                                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding CompletedActionsVisibility}">
+                                                                    <Button Content="{DynamicResource L.BtnLightbox}" Style="{StaticResource AccentSoftButton}" Padding="10,5" Margin="0,0,6,0" Visibility="{Binding PreviewButtonVisibility}" Tag="{Binding SavedPath}" Click="OpenReceivedLightbox_Click"/>
+                                                                    <Button Content="{DynamicResource L.BtnOpen}" Style="{StaticResource PrimaryButton}" Padding="11,5" Tag="{Binding SavedPath}" Click="OpenFile_Click"/>
+                                                                    <Button Content="{DynamicResource L.BtnLocate}" Style="{StaticResource SecondaryButton}" Padding="10,5" Margin="6,0,0,0" Tag="{Binding SavedPath}" Click="LocateFile_Click"/>
+                                                                </StackPanel>
+
+                                                                <Border DockPanel.Dock="Right" Padding="9,3" CornerRadius="999" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center" Visibility="{Binding SpeedBadgeVisibility}">
+                                                                    <TextBlock Text="{Binding SpeedText}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                                </Border>
+
+                                                                <Grid DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,12,0">
+                                                                    <Border CornerRadius="10" Background="{Binding BadgeBgBrush}" Visibility="{Binding VectorBadgeVisibility}">
+                                                                        <TextBlock Text="{Binding TypeShortLabel}" FontSize="11" FontWeight="Bold" Foreground="{Binding BadgeFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                                    </Border>
+                                                                    <Border CornerRadius="10" ClipToBounds="True" Visibility="{Binding ThumbnailVisibility}" Cursor="Hand" Tag="{Binding SavedPath}" MouseLeftButtonUp="ReceivedThumb_MouseUp" ToolTip="{DynamicResource L.TipViewFullImage}">
+                                                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                                                    </Border>
+                                                                </Grid>
+
+                                                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <TextBlock Text="{Binding FileName}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+                                                                        <Button Content="{Binding HashBadgeText}" Style="{StaticResource AccentSoftButton}"
+                                                                                Padding="7,1" FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                                Visibility="{Binding HashBadgeVisibility}"
+                                                                                Tag="{Binding Sha256Hex}" Click="CopySha256_Click"
+                                                                                ToolTip="{DynamicResource L.TipCopySha}"/>
+                                                                    </StackPanel>
+                                                                    <TextBlock Text="{Binding StatusSubtitle}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                                                </StackPanel>
+                                                            </DockPanel>
+
+                                                            <ProgressBar Style="{StaticResource ModernProgressBar}"
+                                                                         Value="{Binding ProgressPercent}" Minimum="0" Maximum="100"
+                                                                         Margin="0,9,0,0"
+                                                                         Visibility="{Binding ProgressVisibility}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- PANEL 3: SHARED READ-ONLY MEDIA & DOCUMENT LIBRARY -->
+                        <Border x:Name="PanelLibrary" Visibility="Collapsed" Background="Transparent">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="PanelLibraryY" Y="0"/>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <Border Grid.Row="0" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="16" Padding="18,15" Margin="0,0,0,16" Effect="{StaticResource CardShadow}">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="{DynamicResource L.BtnAddLibrary}" Style="{StaticResource PillPrimaryButton}" VerticalAlignment="Center" Click="AddLibraryFolder_Click"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,12,0">
+                                                <Path Data="M 3,6 C 3,4.9 3.9,4 5,4 H 9.5 L 11.5,6.5 H 19 C 20.1,6.5 21,7.4 21,8.5 V 18 C 21,19.1 20.1,20 19,20 H 5 C 3.9,20 3,19.1 3,18 Z"
+                                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform"/>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{DynamicResource L.LibraryTitle}" FontSize="14" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{DynamicResource L.LibrarySub}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Grid Grid.Row="1">
+                                    <Border x:Name="LibraryEmptyHint" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="18">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="64" Height="64" CornerRadius="20" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                                <Path Data="M 3,6 C 3,4.9 3.9,4 5,4 H 9.5 L 11.5,6.5 H 19 C 20.1,6.5 21,7.4 21,8.5 V 18 C 21,19.1 20.1,20 19,20 H 5 C 3.9,20 3,19.1 3,18 Z"
+                                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeLineJoin="Round" Width="26" Height="26" Stretch="Uniform"/>
+                                            </Border>
+                                            <TextBlock Text="{DynamicResource L.LibraryEmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource L.LibraryEmptySub}" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="LibraryItemsControl">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource InteractiveFileCard}">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Border Padding="8,3" CornerRadius="999" Background="{Binding StatusBgBrush}" Margin="0,0,8,0">
+                                                                    <TextBlock Text="{Binding StatusLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding StatusFgBrush}"/>
+                                                                </Border>
+                                                                <Button Content="{DynamicResource L.BtnOpen}" Style="{StaticResource SecondaryButton}" Padding="10,5" Tag="{Binding FullPath}" Click="OpenLibraryFolder_Click"/>
+                                                                <Button Content="{DynamicResource L.BtnRevokeLibrary}" Style="{StaticResource DangerButton}" Padding="10,5" Margin="6,0,0,0" Tag="{Binding Id}" Click="RemoveLibraryFolder_Click"/>
+                                                            </StackPanel>
+
+                                                            <Border DockPanel.Dock="Left" Width="42" Height="42" CornerRadius="10" Background="#20FF9500" Margin="0,0,12,0">
+                                                                <TextBlock Text="LIB" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource OrangeBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            </Border>
+
+                                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                                <TextBlock Text="{Binding FullPath}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- PANEL 4: TEXT & CLIPBOARD SYNC -->
+                        <Border x:Name="PanelText" Visibility="Collapsed" Background="Transparent">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="PanelTextY" Y="0"/>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <!-- Clean Apple Notes-Style Clipboard Composer -->
+                                <Border Grid.Row="0" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="16" Padding="15" Margin="0,0,0,12" Effect="{StaticResource CardShadow}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,10">
+                                            <Border x:Name="ClipboardLiveBadge" DockPanel.Dock="Right" Padding="8,2.5" CornerRadius="999" Background="{DynamicResource GreenSoftBrush}" Visibility="Collapsed" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource GreenBrush}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{DynamicResource L.LiveSyncBadge}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource GreenBrush}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <CheckBox x:Name="AutoSyncClipboardCheckBox" Style="{StaticResource PillToggleSwitch}"
+                                                      Content="{DynamicResource L.LiveSyncToggle}"
+                                                      VerticalAlignment="Center"
+                                                      Checked="AutoSyncClipboardOption_Changed" Unchecked="AutoSyncClipboardOption_Changed"/>
+                                        </DockPanel>
+
+                                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="11" Padding="3">
+                                            <TextBox x:Name="WindowsTextInput"
+                                                     Style="{StaticResource HintTextBox}"
+                                                     Tag="{DynamicResource L.TextInputHint}"
+                                                     Height="72"
+                                                     AcceptsReturn="True"
+                                                     TextWrapping="Wrap"
+                                                     VerticalContentAlignment="Top"
+                                                     Padding="10,8"
+                                                     FontSize="13.5"
+                                                     KeyDown="WindowsTextInput_KeyDown"/>
+                                        </Border>
+
+                                        <DockPanel Margin="0,11,0,0" LastChildFill="True">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                                                <Button Content="{DynamicResource L.BtnSendClipboard}" Style="{StaticResource SecondaryButton}" Click="SendClipboard_Click"/>
+                                                <Button Content="{DynamicResource L.BtnSendText}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="SendText_Click"/>
+                                            </StackPanel>
+                                            <CheckBox x:Name="AutoCopyTextCheckBox" Style="{StaticResource PillToggleSwitch}"
+                                                      Content="{DynamicResource L.AutoCopyToggle}"
+                                                      VerticalAlignment="Center"
+                                                      Checked="AutoCopyOption_Changed" Unchecked="AutoCopyOption_Changed"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Spotlight Clipboard History Search -->
+                                <Border Grid.Row="1" Style="{StaticResource SearchShellBorder}" Margin="0,0,0,10">
+                                    <DockPanel>
+                                        <Path DockPanel.Dock="Left" Data="M 7,1 A 6,6 0 1 0 7,13 A 6,6 0 1 0 7,1 Z M 11.5,11.5 L 15,15"
+                                              Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round"
+                                              Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <Button x:Name="ClearTextSearchBtn" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="24" Height="24"
+                                                Visibility="Collapsed" Click="ClearTextSearch_Click" ToolTip="{DynamicResource L.TipClearSearch}">
+                                            <Path Data="M 2,2 L 8,8 M 8,2 L 2,8" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" StrokeStartLineCap="Round" Width="8" Height="8"/>
+                                        </Button>
+                                        <TextBox x:Name="TextSearchBox" Height="32" Style="{StaticResource HintTextBox}"
+                                                 Tag="{DynamicResource L.TextSearchHint}"
+                                                 TextChanged="TextSearchBox_TextChanged"/>
+                                    </DockPanel>
+                                </Border>
+
+                                <Grid Grid.Row="2">
+                                    <Border x:Name="TextEmptyHint" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="18">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="64" Height="64" CornerRadius="20" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center" Margin="0,0,0,14">
+                                                <Path Data="M 4,6 H 16 M 4,10 H 16 M 4,14 H 11"
+                                                      Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.9" StrokeStartLineCap="Round"
+                                                      Width="24" Height="24" Stretch="Uniform"/>
+                                            </Border>
+                                            <TextBlock Text="{DynamicResource L.TextEmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource L.TextEmptySub}" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="TextItemsControl">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{Binding CardBgBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,8">
+                                                        <StackPanel>
+                                                            <DockPanel Margin="0,0,0,5">
+                                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                    <Button Content="{DynamicResource L.BtnCopy}" Style="{StaticResource AccentSoftButton}" Padding="10,3.5" FontSize="11.5" Tag="{Binding Content}" Click="CopyTextMessage_Click"/>
+                                                                    <Button Content="{DynamicResource L.BtnDelete}" Style="{StaticResource DangerButton}" Padding="10,3.5" FontSize="11.5" Margin="6,0,0,0" Tag="{Binding Id}" Click="DeleteTextMessage_Click"/>
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding Header}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                                            </DockPanel>
+                                                            <TextBlock Text="{Binding Content}" FontSize="13.5" TextWrapping="Wrap" LineHeight="20"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- WHISPER-QUIET APPLE STATUS & MINI TELEMETRY FOOTER -->
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0" Padding="24,7" Background="{DynamicResource BgBrush}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
+                                <TextBlock x:Name="LiveSpeedText" Text="0.0 MB/s" FontFamily="Cascadia Mono, Consolas" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                <Border x:Name="TelemetryProtoBadge" Margin="9,0,0,0" Padding="7,1.5" CornerRadius="999" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TelemetryProtoText" Text="HTTP LAN" FontFamily="Cascadia Mono, Consolas" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                                <TextBlock x:Name="PeakSpeedText" Text="峰值 0.0 MB/s" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <TextBlock x:Name="SessionTotalText" Text="累计 0 B" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </StackPanel>
+
+                            <Grid Grid.Column="1" Height="22" VerticalAlignment="Center" ClipToBounds="True">
+                                <Canvas x:Name="SparklineCanvas" SizeChanged="SparklineCanvas_SizeChanged">
+                                    <Polygon x:Name="SparklineArea" StrokeThickness="0">
+                                        <Polygon.Fill>
+                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                <GradientStop Color="#2C0A84FF" Offset="0"/>
+                                                <GradientStop Color="#000A84FF" Offset="1"/>
+                                            </LinearGradientBrush>
+                                        </Polygon.Fill>
+                                    </Polygon>
+                                    <Polyline x:Name="SparklineLine" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                                    <Ellipse x:Name="SparklineTipHalo" Width="8" Height="8" Fill="{DynamicResource AccentBrush}" Opacity="0.4" RenderTransformOrigin="0.5,0.5">
+                                        <Ellipse.RenderTransform>
+                                            <ScaleTransform x:Name="TipHaloScale" ScaleX="1" ScaleY="1"/>
+                                        </Ellipse.RenderTransform>
+                                    </Ellipse>
+                                    <Ellipse x:Name="SparklineTipDot" Width="5" Height="5" Fill="White" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5"/>
+                                </Canvas>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- APPLE FLOATING PILL TOAST -->
+            <Border x:Name="ToastBanner"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,46"
+                    Background="{DynamicResource ToastBgBrush}"
+                    CornerRadius="999"
+                    Padding="16,9"
+                    Effect="{StaticResource CardShadow}"
+                    IsHitTestVisible="False">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ToastTranslateY" Y="20"/>
+                </Border.RenderTransform>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="ToastText" Text="已复制" Foreground="White" FontSize="12.5" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Border>
+
+            <!-- IOS SHORTCUTS GUIDE MODAL -->
+            <Grid x:Name="ShortcutsModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" MouseDown="ShortcutsModalBackdrop_MouseDown">
+                <Border x:Name="ShortcutsModalCard" Width="530" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="24" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="ShortcutsModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="ShortcutsModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CloseShortcutsModal_Click">
+                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.ShortcutsModalTitle}" FontSize="16.5" FontWeight="Bold"/>
+                                <TextBlock Text="{DynamicResource L.ShortcutsModalSub}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.ShortcutsFileLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock x:Name="ModalShortcutFileUrl" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource UrlTextBrush}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                <Button Content="{DynamicResource L.BtnCopy}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Padding="13,5" Click="CopyShortcutUrl_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.ShortcutsTextLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock x:Name="ModalShortcutTextUrl" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource UrlTextBrush}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                <Button Content="{DynamicResource L.BtnCopy}" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Padding="13,5" Click="CopyShortcutTextUrl_Click"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{DynamicResource L.ShortcutsSteps}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20" Margin="0,14,0,0"/>
+
+                        <Button Content="{DynamicResource L.BtnGotIt}" Style="{StaticResource PillPrimaryButton}" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="22,7.5" Click="CloseShortcutsModal_Click"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- APPLE SYSTEM SETTINGS MODAL (Houses All Advanced Controls Cleanly!) -->
+            <Grid x:Name="SettingsModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" MouseDown="SettingsModalBackdrop_MouseDown">
+                <Border x:Name="SettingsModalCard" Width="580" MaxHeight="660" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="24" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="SettingsModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="SettingsModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CloseSettingsModal_Click">
+                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.SettingsTitle}" FontSize="16.5" FontWeight="Bold"/>
+                                <TextBlock Text="{DynamicResource L.SettingsSub}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                            <StackPanel>
+                                <!-- Group 1: Language, Network & Transfer Speed -->
+                                <TextBlock Text="{DynamicResource L.SettingsSecNetwork}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="4,2,0,6"/>
+                                <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Padding="14,12">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,10">
+                                            <ComboBox x:Name="SettingLanguageCombo" DockPanel.Dock="Right" Width="175" Height="32" FontSize="12.5">
+                                                <ComboBoxItem Tag="zh" Content="简体中文"/>
+                                                <ComboBoxItem Tag="en" Content="English"/>
+                                                <ComboBoxItem Tag="ja" Content="日本語"/>
+                                            </ComboBox>
+                                            <TextBlock Text="{DynamicResource L.SettingsLangLabel}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                                        </DockPanel>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="96"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{DynamicResource L.SettingsDeviceLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <Border Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,5">
+                                                    <TextBox x:Name="SettingDeviceNameBox" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderThickness="0" FontSize="12.5"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="{DynamicResource L.SettingsMdnsLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <Border Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,5">
+                                                    <TextBox x:Name="SettingMdnsHostBox" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderThickness="0" FontSize="12.5"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="{DynamicResource L.SettingsPortLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                                <Border Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,5">
+                                                    <TextBox x:Name="SettingPortBox" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource AccentBrush}" BorderThickness="0" FontSize="12.5"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Network Adapter & Chunk Mode (Moved from Sidebar for Minimalism) -->
+                                        <DockPanel Margin="0,0,0,8">
+                                            <Button DockPanel.Dock="Right" Content="{DynamicResource L.BtnRefreshAdapters}" Padding="8,3" FontSize="11" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0" Click="RefreshAdapters_Click"/>
+                                            <ComboBox x:Name="AdapterComboBox" DockPanel.Dock="Right" Width="220" Height="32" FontSize="12" SelectionChanged="AdapterComboBox_SelectionChanged"/>
+                                            <TextBlock Text="{DynamicResource L.AdapterLabel}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                        </DockPanel>
+
+                                        <DockPanel>
+                                            <ComboBox x:Name="ChunkModeComboBox" DockPanel.Dock="Right" Width="264" Height="32" FontSize="12" SelectionChanged="ChunkModeComboBox_SelectionChanged">
+                                                <ComboBoxItem Tag="auto" Content="{DynamicResource L.ChunkModeAuto}"/>
+                                                <ComboBoxItem Tag="turbo" Content="{DynamicResource L.ChunkModeTurbo}"/>
+                                                <ComboBoxItem Tag="stable" Content="{DynamicResource L.ChunkModeStable}"/>
+                                            </ComboBox>
+                                            <TextBlock Text="{DynamicResource L.ChunkModeLabel}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Group 2: Quick Connection & System Toggles -->
+                                <TextBlock Text="{DynamicResource L.SettingsSecQuick}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="4,14,0,6"/>
+                                <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Padding="14,12">
+                                    <StackPanel>
+                                        <CheckBox x:Name="PreferMdnsCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.ToggleMdns}" Checked="MdnsOption_Changed" Unchecked="MdnsOption_Changed"/>
+                                        <CheckBox x:Name="ContextMenuCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.ToggleContextMenu}" Margin="0,9,0,0" Checked="ContextMenuOption_Changed" Unchecked="ContextMenuOption_Changed"/>
+                                        <CheckBox x:Name="RequirePinCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.ToggleRequirePin}" Margin="0,9,0,0" Checked="SecurityOption_Changed" Unchecked="SecurityOption_Changed"/>
+                                        <CheckBox x:Name="FixedPinCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.ToggleFixedPin}" Margin="0,9,0,0" Checked="SecurityOption_Changed" Unchecked="SecurityOption_Changed"/>
+                                        <CheckBox x:Name="MinimizeToTrayCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.ToggleTray}" Margin="0,9,0,0" Checked="TrayOption_Changed" Unchecked="TrayOption_Changed"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Group 3: Media & Automation -->
+                                <TextBlock Text="{DynamicResource L.SettingsSecMedia}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="4,14,0,6"/>
+                                <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Padding="14,12">
+                                    <StackPanel>
+                                        <CheckBox x:Name="SettingAutoStartCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsAutoStart}"/>
+                                        <CheckBox x:Name="SettingHeicToJpgCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsHeic}" Margin="0,9,0,0"/>
+                                        <CheckBox x:Name="SettingAutoOrganizeCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsOrganize}" Margin="0,9,0,0"/>
+                                        <CheckBox x:Name="SettingAutoOpenCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsAutoOpen}" Margin="0,9,0,0"/>
+                                        <DockPanel Margin="0,11,0,0">
+                                            <Button DockPanel.Dock="Right" Content="{DynamicResource L.SettingsClearCache}" Style="{StaticResource DangerButton}" Padding="10,4.5" Click="ClearResumeCache_Click"/>
+                                            <TextBlock x:Name="PendingCacheInfoText" Text="..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Group 4: Security & HTTPS -->
+                                <TextBlock Text="{DynamicResource L.SettingsSecSecurity}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" Margin="4,14,0,6"/>
+                                <Border Background="{DynamicResource Surface2Brush}" CornerRadius="13" Padding="14,12">
+                                    <StackPanel>
+                                        <CheckBox x:Name="SettingRequireConfirmCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsConfirm}"/>
+                                        <CheckBox x:Name="SettingEnableHttpsCheckBox" Style="{StaticResource PillToggleSwitch}" Content="{DynamicResource L.SettingsHttps}" Margin="0,9,0,0"/>
+                                        <Border Margin="0,10,0,0" Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="10" Padding="11,9">
+                                            <StackPanel>
+                                                <TextBlock Text="{DynamicResource L.SettingsHttpsDesc}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
+                                                <TextBlock x:Name="HttpsCertUrlText" FontFamily="Cascadia Mono, Consolas" FontSize="11" Foreground="{DynamicResource UrlTextBrush}" Margin="0,5,0,7" TextWrapping="Wrap"/>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="{DynamicResource L.BtnCopyCertGuide}" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="11.5" Click="CopyCaCertUrl_Click"/>
+                                                    <Button Content="{DynamicResource L.BtnLocateCert}" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="11.5" Margin="8,0,0,0" Click="LocateCaCert_Click"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                            <Button Content="{DynamicResource L.BtnCancel}" Style="{StaticResource SecondaryButton}" Padding="16,7.5" Click="CloseSettingsModal_Click"/>
+                            <Button Content="{DynamicResource L.BtnSaveApply}" Style="{StaticResource PillPrimaryButton}" Padding="20,7.5" Margin="10,0,0,0" Click="SaveSettingsModal_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- CONNECTED DEVICES MANAGER MODAL -->
+            <Grid x:Name="DevicesModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" MouseDown="DevicesModalBackdrop_MouseDown">
+                <Border x:Name="DevicesModalCard" Width="480" MaxHeight="520" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="22" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="DevicesModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="DevicesModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CloseDevicesModal_Click">
+                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.DevicesTitle}" FontSize="16.5" FontWeight="Bold"/>
+                                <TextBlock Text="{DynamicResource L.DevicesSub}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <TextBlock x:Name="DevicesEmptyText" Text="{DynamicResource L.DevicesEmpty}"
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="13" TextAlignment="Center" Margin="0,24"/>
+
+                        <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="DevicesListControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource InteractiveFileCard}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="{Binding TrustToggleLabel}" Style="{StaticResource SecondaryButton}" Padding="9,4" FontSize="11.5" Tag="{Binding RemoteIp}" Click="ToggleTrustDevice_Click"/>
+                                                    <Button Content="{DynamicResource L.BtnKick}" Style="{StaticResource DangerButton}" Padding="9,4" FontSize="11.5" Margin="6,0,0,0" Tag="{Binding Id}" Click="KickDevice_Click"/>
+                                                </StackPanel>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding DeviceLabel}" FontSize="13.5" FontWeight="SemiBold"/>
+                                                        <Border Margin="7,0,0,0" Padding="6,1" CornerRadius="999" Background="{DynamicResource GreenSoftBrush}" Visibility="{Binding TrustedBadgeVisibility}">
+                                                            <TextBlock Text="{DynamicResource L.BadgeTrusted}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource GreenBrush}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Button Content="{DynamicResource L.BtnClose}" Style="{StaticResource PillPrimaryButton}" HorizontalAlignment="Right" Margin="0,12,0,0" Padding="20,7" Click="CloseDevicesModal_Click"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- RECEIVE CONFIRMATION APPROVAL MODAL -->
+            <Grid x:Name="ApprovalModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}">
+                <Border x:Name="ApprovalModalCard" Width="430" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushStrong}" BorderThickness="1"
+                        CornerRadius="20" Padding="24" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="ApprovalModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="ApprovalModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Border Width="42" Height="42" CornerRadius="12" Background="{DynamicResource AccentBrush}" Margin="0,0,12,0">
+                                <Path Data="M 12,5 V 15 M 8,11 L 12,15 L 16,11 M 5,19 H 19"
+                                      Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="20" Height="20" Stretch="Uniform"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource L.ApprovalTitle}" FontSize="16" FontWeight="Bold"/>
+                                <TextBlock x:Name="ApprovalSourceText" Text="..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="13,11" Margin="0,2,0,16">
+                            <StackPanel>
+                                <TextBlock x:Name="ApprovalFileNameText" Text="IMG_0001.MOV" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="ApprovalFileSizeText" Text="..." FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="{DynamicResource L.BtnDeny}" Style="{StaticResource DangerButton}" Padding="14,8" Click="ApprovalDeny_Click"/>
+                            <Button Grid.Column="2" Content="{DynamicResource L.BtnAllowOnce}" Style="{StaticResource SecondaryButton}" Padding="13,8" Click="ApprovalAllowOnce_Click"/>
+                            <Button Grid.Column="4" Content="{DynamicResource L.BtnTrustAllow}" Style="{StaticResource PrimaryButton}" Padding="14,8" Click="ApprovalTrust_Click"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- CONNECTION DIAGNOSTICS MODAL -->
+            <Grid x:Name="DiagnosticsModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" MouseDown="DiagnosticsModalBackdrop_MouseDown">
+                <Border Width="550" MaxHeight="620" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="24" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="DiagnosticsModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="DiagnosticsModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CloseDiagnosticsModal_Click">
+                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.DiagTitle}" FontSize="16.5" FontWeight="Bold"/>
+                                <TextBlock x:Name="DiagnosticsSummaryText" Text="{DynamicResource L.DiagRunning}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="400">
+                            <ItemsControl x:Name="DiagnosticsListControl">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="13,10" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="{DynamicResource L.BtnQuickFix}" Style="{StaticResource PrimaryButton}" Padding="9,3" FontSize="11" Margin="0,0,6,0" Visibility="{Binding FixFirewallVisibility}" Click="FixFirewallFromDiagnostics_Click"/>
+                                                        <Border Padding="8,2" CornerRadius="999" Background="{Binding BadgeBgBrush}">
+                                                            <TextBlock Text="{Binding BadgeLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{Binding BadgeFgBrush}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                                <TextBlock Text="{Binding Suggestion}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                            <Button Content="{DynamicResource L.BtnRerunDiag}" Style="{StaticResource SecondaryButton}" Padding="14,7" Click="RerunDiagnostics_Click"/>
+                            <Button Content="{DynamicResource L.BtnDone}" Style="{StaticResource PillPrimaryButton}" Padding="20,7" Margin="8,0,0,0" Click="CloseDiagnosticsModal_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- MULTI-PC LAN RADAR MODAL -->
+            <Grid x:Name="PeerRadarModal" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" MouseDown="PeerRadarModalBackdrop_MouseDown">
+                <Border Width="560" MaxHeight="640" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="24" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="PeerRadarModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="PeerRadarModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="{DynamicResource L.BtnScanLan}" Style="{StaticResource AccentSoftButton}" Padding="11,5" FontSize="12" Margin="0,0,6,0" Click="ScanPeers_Click"/>
+                                <Button Style="{StaticResource IconButton}" Click="ClosePeerRadarModal_Click">
+                                    <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource L.RadarTitle}" FontSize="16.5" FontWeight="Bold"/>
+                                <TextBlock x:Name="PeerRadarStatusText" Text="{DynamicResource L.RadarSub}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Grid.Row="1" Background="{DynamicResource Surface2Brush}" CornerRadius="12" Padding="12,10" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{DynamicResource L.RadarManualLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                    <Border Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,4">
+                                        <TextBox x:Name="ManualPeerUrlBox" Style="{StaticResource HintTextBox}" Tag="{DynamicResource L.RadarManualHint}" FontSize="12"/>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{DynamicResource L.RadarPinLabel}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,4"/>
+                                    <Border Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,4">
+                                        <TextBox x:Name="PeerPinBox" MaxLength="6" Style="{StaticResource HintTextBox}" Tag="{DynamicResource L.RadarPinHint}" FontSize="12"/>
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <Button Content="{DynamicResource L.BtnSendFile}" Style="{StaticResource PrimaryButton}" Padding="11,6" FontSize="12" Click="SendFileToManualPeer_Click"/>
+                                    <Button Content="{DynamicResource L.BtnSendTxt}" Style="{StaticResource SecondaryButton}" Padding="10,6" FontSize="12" Margin="6,0,0,0" Click="SendTextToManualPeer_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="2" MinHeight="140">
+                            <TextBlock x:Name="PeerEmptyText" Text="{DynamicResource L.RadarEmpty}"
+                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="12.5" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="PeerListControl">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource InteractiveFileCard}">
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="{DynamicResource L.BtnSendFile}" Style="{StaticResource PrimaryButton}" Padding="11,5" FontSize="12" Tag="{Binding BaseUrl}" Click="SendFileToPeer_Click"/>
+                                                        <Button Content="{DynamicResource L.BtnSendClip}" Style="{StaticResource SecondaryButton}" Padding="10,5" FontSize="12" Margin="6,0,0,0" Tag="{Binding BaseUrl}" Click="SendTextToPeer_Click"/>
+                                                    </StackPanel>
+                                                    <Border DockPanel.Dock="Left" Width="38" Height="38" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,12,0">
+                                                        <TextBlock Text="PC" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                        <TextBlock Text="{Binding DeviceName}" FontSize="13.5" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <Border x:Name="PeerTransferBar" Grid.Row="3" Visibility="Collapsed" Margin="0,10,0,0" Background="{DynamicResource Surface2Brush}" CornerRadius="11" Padding="12,9">
+                            <StackPanel>
+                                <TextBlock x:Name="PeerTransferStatusText" Text="..." FontSize="12" FontWeight="SemiBold"/>
+                                <ProgressBar x:Name="PeerTransferProgress" Style="{StaticResource ModernProgressBar}" Minimum="0" Maximum="100" Value="0" Margin="0,7,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Button Grid.Row="4" Content="{DynamicResource L.BtnClose}" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Margin="0,12,0,0" Padding="16,7" Click="ClosePeerRadarModal_Click"/>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- HIGH-RES IMAGE QUICK LOOK LIGHTBOX MODAL -->
+            <Grid x:Name="LightboxModal" Visibility="Collapsed" Background="#D0000000" MouseDown="LightboxModalBackdrop_MouseDown">
+                <Border MaxWidth="980" MaxHeight="700" Margin="32" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                        CornerRadius="20" Padding="18" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5"
+                        MouseDown="StopModalBubble_MouseDown">
+                    <Border.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="LightboxModalScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="LightboxModalY" Y="0"/>
+                        </TransformGroup>
+                    </Border.RenderTransform>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <TextBlock x:Name="LightboxCounterText" Text="1 / 1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Button Style="{StaticResource IconButton}" Click="CloseLightboxModal_Click" ToolTip="{DynamicResource L.TipCloseEsc}">
+                                    <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="10" Height="10"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,14,0">
+                                <TextBlock x:Name="LightboxTitleText" Text="photo.jpg" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="LightboxMetaText" Text="..." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Grid.Row="1" Background="#14000000" CornerRadius="14" Padding="8" MinWidth="460" MinHeight="280">
+                            <Image x:Name="LightboxImage" Stretch="Uniform" MaxHeight="520" MaxWidth="900" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+
+                        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                <Button Content="{DynamicResource L.LightboxPrev}" Style="{StaticResource SecondaryButton}" Padding="12,6" Click="LightboxPrev_Click"/>
+                                <Button Content="{DynamicResource L.LightboxNext}" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="8,0,0,0" Click="LightboxNext_Click"/>
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="{DynamicResource L.LightboxCopyImg}" Style="{StaticResource AccentSoftButton}" Padding="12,6" Click="LightboxCopyImage_Click"/>
+                                <Button Content="{DynamicResource L.LightboxLocate}" Style="{StaticResource SecondaryButton}" Padding="12,6" Margin="8,0,0,0" Click="LightboxLocate_Click"/>
+                                <Button Content="{DynamicResource L.LightboxOpenSys}" Style="{StaticResource PrimaryButton}" Padding="12,6" Margin="8,0,0,0" Click="LightboxOpenSystem_Click"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- APPLE AIRDROP CONCENTRIC DRAG-AND-DROP PORTAL -->
+            <Border x:Name="DropOverlay" Visibility="Collapsed" Background="{DynamicResource OverlayBackdropBrush}" IsHitTestVisible="False">
+                <Border x:Name="DropOverlayCard" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource CardSolidBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.8"
+                        CornerRadius="26" Padding="56,40" Effect="{StaticResource CardShadow}" RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="DropOverlayScale" ScaleX="1" ScaleY="1"/>
+                    </Border.RenderTransform>
+                    <StackPanel HorizontalAlignment="Center">
+                        <Grid Width="92" Height="92" HorizontalAlignment="Center">
+                            <Ellipse x:Name="DropRadar1" Width="70" Height="70" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="DropRadar1Scale" ScaleX="1" ScaleY="1"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Ellipse x:Name="DropRadar2" Width="70" Height="70" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform x:Name="DropRadar2Scale" ScaleX="1" ScaleY="1"/>
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                            <Border Width="66" Height="66" CornerRadius="20" Background="{DynamicResource AccentBrush}">
+                                <Path Data="M 12,17 V 6 M 7.5,10.5 L 12,6 L 16.5,10.5 M 5,19 H 19"
+                                      Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Width="28" Height="28" Stretch="Uniform"/>
+                            </Border>
+                        </Grid>
+                        <TextBlock Text="{DynamicResource L.DropTitle}" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,5"/>
+                        <TextBlock Text="{DynamicResource L.DropSub}" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

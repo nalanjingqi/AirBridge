@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AirBridge" />
+  <meta name="theme-color" content="#007AFF" />
+  <title>AirBridge · 局域网极速互传</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/icon.png" />
+  <link rel="stylesheet" href="/app.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Clean iOS 18 Translucent Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img src="/icon.png" alt="AirBridge" class="brand-icon" />
+          <div class="brand-text">
+            <div class="brand-title">AirBridge</div>
+            <div class="brand-sub" id="deviceStatusText">正在连接电脑...</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="icon-pill-btn" id="shortcutsGuideBtn" aria-label="iOS Shortcuts" data-i18n-title="shortcutBtnTip" title="iOS 快捷指令与主屏幕">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M13 2 3 14h8l-1 8 10-12h-8l1-8z"></path>
+            </svg>
+          </button>
+          <button type="button" class="lang-pill-btn" id="langToggleBtn" aria-label="Switch Language" title="切换语言 / Language / 言語">中文</button>
+          <button type="button" class="icon-pill-btn" id="themeToggleBtn" aria-label="Toggle Theme" data-i18n-title="themeTip" title="切换深浅色">
+            <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path>
+            </svg>
+          </button>
+          <button type="button" class="status-pill status-btn" id="wsBadge" data-i18n-title="wsReconnectTip" title="点击刷新并重连">
+            <span class="dot" id="wsDot"></span>
+            <span id="wsText">连接中</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Pull-to-Refresh Spring Indicator -->
+    <div id="ptrIndicator" class="ptr-indicator" aria-hidden="true">
+      <div class="ptr-pill">
+        <span class="ptr-icon" id="ptrIcon">↓</span>
+        <span id="ptrText" data-i18n="ptrPull">下拉刷新</span>
+      </div>
+    </div>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-content">
+      <!-- Tab 1: Send to Windows (Simplified iOS 18 Hero + Progressive Options) -->
+      <section id="tab-send" class="tab-panel active">
+        <div class="page-head">
+          <h1 class="large-title" data-i18n="sendTitle">发送到 Windows</h1>
+          <p class="page-sub" id="heroCapacityText">3 路并发直传 · 原画质无上限</p>
+        </div>
+
+        <div class="card hero-card" id="dropZone">
+          <!-- Primary 1-Tap Hero Action -->
+          <button type="button" class="ios-hero-btn" id="pickMediaBtn">
+            <span class="hero-btn-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                <circle cx="8.5" cy="9.5" r="1.5"></circle>
+                <path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.1 0L6 19"></path>
+              </svg>
+            </span>
+            <span class="hero-btn-copy">
+              <span class="hero-btn-title" data-i18n="pickMedia">相册照片 / 视频</span>
+              <span class="hero-btn-sub" data-i18n="pickMediaHint">原画质批量多选</span>
+            </span>
+            <svg class="hero-btn-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 18 6-6-6-6"></path>
+            </svg>
+          </button>
+
+          <!-- Clean Secondary 2-Column Picker Row -->
+          <div class="secondary-picker-grid">
+            <button type="button" class="sub-picker-btn" id="pickFilesBtn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+              </svg>
+              <span data-i18n="pickFiles">文件 / iCloud</span>
+            </button>
+            <button type="button" class="sub-picker-btn" id="pickFolderBtn">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.4.6l1.4 1.4a2 2 0 0 0 1.4.6H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path>
+              </svg>
+              <span data-i18n="pickFolder">传整个文件夹</span>
+            </button>
+          </div>
+
+          <!-- Progressive Disclosure Options Row (Clean by Default!) -->
+          <div class="options-disclosure">
+            <button type="button" class="disclosure-trigger" id="sendOptionsToggleBtn" aria-expanded="false">
+              <span class="disclosure-left">
+                <span data-i18n="sendOptionsTitle">传输选项</span>
+                <span class="count-pill small-pill" id="sendOptionsSummaryPill">SHA-256 ✓</span>
+              </span>
+              <span class="disclosure-right">
+                <span class="count-pill small-pill" id="backupCountPill">已备 0</span>
+                <svg class="disclosure-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m9 18 6-6-6-6"></path>
+                </svg>
+              </span>
+            </button>
+            <div id="sendOptionsDrawer" class="options-drawer hidden">
+              <label class="ios-setting-row" data-i18n-title="verifyHashTip" title="上传完成后自动校验 SHA-256 哈希确保文件 100% 比特无损">
+                <span data-i18n="verifyHash">SHA-256 校验</span>
+                <input type="checkbox" id="verifyHashToggle" checked />
+                <span class="ios-switch"></span>
+              </label>
+              <div class="row-divider"></div>
+              <label class="ios-setting-row" data-i18n-title="skipDupTip" title="自动跳过已经备份到 Windows 的重复照片/文件">
+                <span data-i18n="skipDup">增量防重</span>
+                <input type="checkbox" id="skipDupToggle" />
+                <span class="ios-switch"></span>
+              </label>
+              <div class="row-divider"></div>
+              <div class="ios-setting-row">
+                <span class="muted small" data-i18n="resetBackupTip">清除已备份防重记录</span>
+                <button type="button" class="text-link-btn danger-link" id="resetBackupBtn" data-i18n="resetBackup">重置</button>
+              </div>
+            </div>
+          </div>
+
+          <input type="file" id="mediaInput" multiple accept="image/*,video/*" hidden />
+          <input type="file" id="fileInput" multiple hidden />
+          <input type="file" id="folderInput" webkitdirectory directory multiple hidden />
+        </div>
+
+        <!-- Active Upload Queue -->
+        <div id="uploadQueueSection" class="section-block hidden">
+          <div class="section-header">
+            <div>
+              <h3 id="queueSummaryTitle">正在极速传输</h3>
+              <div class="muted small" id="queueSummarySub">断点续传保护中</div>
+            </div>
+            <div class="item-actions">
+              <span class="speed-pill" id="overallSpeedBadge">0 MB/s</span>
+            </div>
+          </div>
+          <div id="queueBatchBar" class="queue-batch-bar hidden">
+            <button type="button" class="ghost-btn hidden" id="pauseAllUploadsBtn" data-i18n="pauseAll">全部暂停</button>
+            <button type="button" class="pill-btn hidden" id="resumeAllUploadsBtn" data-i18n="resumeAll">全部继续</button>
+            <button type="button" class="pill-btn hidden" id="retryFailedUploadsBtn" data-i18n="retryFailed">重试失败</button>
+            <button type="button" class="ghost-btn hidden" id="clearDoneUploadsBtn" data-i18n="clearDone">清理已完成</button>
+          </div>
+          <div id="uploadQueueList" class="stack"></div>
+        </div>
+
+        <!-- Recently Sent History -->
+        <div class="section-block">
+          <div class="section-header">
+            <h3 data-i18n="receivedHeader">电脑已接收</h3>
+            <span class="count-pill" id="receivedCountText">0 个文件</span>
+          </div>
+          <div class="search-box mb-10">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input type="search" id="receivedSearchInput" data-i18n-placeholder="receivedSearchPh" placeholder="搜索电脑已接收的历史文件..." autocomplete="off" />
+            <button type="button" id="receivedSearchClearBtn" class="search-clear hidden" aria-label="Clear search">×</button>
+          </div>
+          <div id="receivedList" class="stack"></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Receive from Windows -->
+      <section id="tab-receive" class="tab-panel">
+        <div class="page-head row-between-bottom">
+          <div>
+            <h1 class="large-title" data-i18n="receiveTitle">来自 Windows</h1>
+            <p class="page-sub" data-i18n="receiveSub">拖入电脑窗口的文件会秒级同步到这里</p>
+          </div>
+          <div class="item-actions">
+            <button type="button" id="gridViewBtn" class="ghost-btn hidden">宫格</button>
+            <button type="button" id="selectModeBtn" class="ghost-btn hidden">多选</button>
+            <a id="downloadAllBtn" class="primary-btn small-btn hidden" href="#" data-i18n="zipAll">打包全部</a>
+          </div>
+        </div>
+
+        <!-- Multi-Select Action Bar -->
+        <div id="multiSelectBar" class="card multi-bar hidden">
+          <div class="row-between">
+            <span id="selectedCountLabel" class="strong small">已选 0 项</span>
+            <div class="item-actions">
+              <button type="button" id="selectAllBtn" class="ghost-btn">全选</button>
+              <a id="downloadSelectedBtn" class="primary-btn small-btn" href="#" data-i18n="zipSelected">打包下载已选</a>
+            </div>
+          </div>
+        </div>
+
+        <div id="sharedList" class="stack"></div>
+      </section>
+
+      <!-- Tab 3: Shared Read-Only Media & Document Library -->
+      <section id="tab-library" class="tab-panel">
+        <div class="page-head row-between-bottom">
+          <div>
+            <h1 class="large-title" data-i18n="libraryTitle">随身资料库</h1>
+            <p class="page-sub" id="libSubtitle" data-i18n="librarySub">浏览电脑授权目录 · 在线播视频与预览文档</p>
+          </div>
+          <div class="item-actions">
+            <button type="button" id="libViewBtn" class="ghost-btn hidden">宫格</button>
+            <a id="libZipCurBtn" class="primary-btn small-btn hidden" href="#" data-i18n="zipCurrentDir">打包此目录</a>
+          </div>
+        </div>
+
+        <div id="libraryRootPills" class="root-pills hidden"></div>
+
+        <div id="libraryControls" class="library-controls hidden">
+          <div id="libraryBreadcrumbs" class="breadcrumbs"></div>
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input type="search" id="librarySearchInput" data-i18n-placeholder="librarySearchPh" placeholder="搜索当前目录及子文件夹中的文件..." autocomplete="off" />
+            <button type="button" id="librarySearchClearBtn" class="search-clear hidden" aria-label="Clear search">×</button>
+          </div>
+        </div>
+
+        <div id="libraryEntryList" class="stack"></div>
+      </section>
+
+      <!-- Tab 4: Text & Clipboard -->
+      <section id="tab-text" class="tab-panel">
+        <div class="page-head row-between-bottom">
+          <div>
+            <h1 class="large-title" data-i18n="clipTitle">剪贴板</h1>
+            <p class="page-sub" data-i18n="textEmptySub">支持 Windows 与 iPhone 双向实时同步文字与截图</p>
+          </div>
+          <span id="clipboardAutoBadge" class="live-sync-pill hidden">
+            <span class="mini-pulse-dot"></span>
+            <span data-i18n="clipAutoSync">电脑自动同步中</span>
+          </span>
+        </div>
+
+        <div class="card composer-card">
+          <textarea id="textInput" rows="3" data-i18n-placeholder="textInputPh" placeholder="粘贴链接、验证码、笔记，或直接粘贴截屏图片发到电脑..."></textarea>
+          <div id="textMetaRow" class="text-meta-row hidden">
+            <span id="textCharCount" class="muted small">0</span>
+            <button type="button" id="clearTextInputBtn" class="text-link-btn" data-i18n="btnClearText">清空</button>
+          </div>
+          <div class="row-between mt-10">
+            <div class="item-actions">
+              <button type="button" class="ghost-btn" id="pasteBtn" data-i18n="btnPasteText">粘贴文字</button>
+              <button type="button" class="ghost-btn" id="sendClipImgBtn" data-i18n="btnSendShot">发截图</button>
+            </div>
+            <button type="button" class="primary-btn" id="sendTextBtn" data-i18n="btnSendToPc">发送</button>
+          </div>
+          <input type="file" id="clipImageInput" accept="image/*" hidden />
+        </div>
+
+        <div class="section-block">
+          <div class="section-header">
+            <h3 data-i18n="liveHistory">实时记录</h3>
+            <span class="count-pill" id="textCountText">0 条</span>
+          </div>
+          <div id="textList" class="stack"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Balanced 4-Tab iOS 18 Floating Translucent Dock -->
+    <div class="dock-wrap">
+      <nav class="tabbar" id="dockTabbar" role="tablist" style="--active-idx: 0;">
+        <div class="dock-indicator" aria-hidden="true"></div>
+        <button type="button" class="tab-btn active" data-tab="send" data-idx="0">
+          <span class="tab-svg">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 18h16"></path>
+            </svg>
+          </span>
+          <span class="tab-label" data-i18n="dockSend">发电脑</span>
+          <span class="tab-badge badge-accent hidden" id="sendBadge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="receive" data-idx="1">
+          <span class="tab-svg">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 4v12m0 0-4.5-4.5M12 16l4.5-4.5M4 20h16"></path>
+            </svg>
+          </span>
+          <span class="tab-label" data-i18n="dockReceive">收文件</span>
+          <span class="tab-badge hidden" id="sharedBadge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="library" data-idx="2">
+          <span class="tab-svg">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4.6a2 2 0 0 1 1.4.6l1.4 1.4a2 2 0 0 0 1.4.6H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"></path>
+            </svg>
+          </span>
+          <span class="tab-label" data-i18n="dockLibrary">资料库</span>
+          <span class="tab-badge badge-accent hidden" id="libraryBadge">0</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="text" data-idx="3">
+          <span class="tab-svg">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="8" y="2" width="8" height="4" rx="1"></rect>
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+            </svg>
+          </span>
+          <span class="tab-label" data-i18n="dockClip">剪贴板</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- iOS Shortcuts & Add-to-Home-Screen Bottom Sheet (Accessible from Header ⚡) -->
+  <div id="shortcutModal" class="modal-backdrop sheet-backdrop hidden">
+    <div class="modal-card modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <h3 data-i18n="shortcutTitle" class="ellipsis">iOS 快捷指令</h3>
+        <button type="button" class="ghost-btn" id="closeShortcutModalBtn" data-i18n="btnClose">关闭</button>
+      </div>
+      <div class="scroll-list mt-12">
+        <p class="muted small" style="margin:0 0 10px" data-i18n="shortcutSub">配置一次，即可从相册 / 文件「共享菜单」直接发送给电脑</p>
+        <div class="endpoint-box">
+          <div class="endpoint-label" id="shortcutFileLabel">文件直传接口 URL</div>
+          <code id="shortcutFileUrl" class="endpoint-code">加载中...</code>
+          <button type="button" class="pill-btn mt-8" data-copy-target="shortcutFileUrl" data-i18n="copyFileUrl">复制文件接口地址</button>
+        </div>
+        <div class="endpoint-box">
+          <div class="endpoint-label" data-i18n="shortcutTextLabel">剪贴板 / 文字直传接口 URL</div>
+          <code id="shortcutTextUrl" class="endpoint-code">加载中...</code>
+          <button type="button" class="pill-btn mt-8" data-copy-target="shortcutTextUrl" data-i18n="copyTextUrl">复制文字接口地址</button>
+        </div>
+        <ol class="steps-list">
+          <li data-i18n-html="step1">打开 iPhone 自带 <strong>快捷指令</strong> App，点击右上角 <strong>+</strong> 新建，命名为「传到 Windows」。</li>
+          <li data-i18n-html="step2">点底部信息图标 <strong>ⓘ</strong>，开启 <strong>「在共享表单中显示」</strong>（接受：任何内容）。</li>
+          <li data-i18n-html="step3">添加操作 <strong>「获取 URL 内容」</strong>：URL 填入上方文件接口，方法选 <strong>POST</strong>，请求体选 <strong>表单</strong>，添加「文件」字段（键名填 <code>file</code>，值选 <strong>快捷指令输入</strong>）。</li>
+          <li data-i18n-html="step4">（可选）添加 <strong>「显示通知」</strong>，内容选上一步结果，发送完立刻弹出保存成功提示。</li>
+        </ol>
+        <div class="endpoint-box mt-14">
+          <div class="strong small" data-i18n="pwaTitle">添加到 iPhone 主屏幕</div>
+          <p class="muted small" style="margin:5px 0 0" data-i18n-html="pwaDesc">在 Safari 底部点击 <strong>分享按钮</strong> → 选择 <strong>「添加到主屏幕」</strong>，即可在桌面生成独立 AirBridge 图标。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PIN Auth Modal -->
+  <div id="pinModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <img src="/icon.png" alt="AirBridge" class="modal-icon" />
+      <h2 data-i18n="pinTitle">输入 6 位安全码</h2>
+      <p class="muted small" data-i18n="pinSub">查看 Windows 上 AirBridge 窗口显示的 6 位数字，或用相机扫码免输。</p>
+      <input id="pinInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" class="pin-input" />
+      <div id="pinError" class="error-text hidden"></div>
+      <button type="button" id="pinSubmitBtn" class="primary-btn full-width mt-12" data-i18n="pinConnect">连接 Windows</button>
+    </div>
+  </div>
+
+  <!-- Folder Contents Bottom Sheet -->
+  <div id="folderModal" class="modal-backdrop sheet-backdrop hidden">
+    <div class="modal-card modal-sheet">
+      <div class="sheet-handle"></div>
+      <div class="row-between">
+        <h3 id="folderModalTitle" class="ellipsis">文件夹内容</h3>
+        <button type="button" class="ghost-btn" id="closeFolderModalBtn" data-i18n="btnClose">关闭</button>
+      </div>
+      <div id="folderModalList" class="stack mt-12 scroll-list"></div>
+    </div>
+  </div>
+
+  <!-- Media Preview Gallery Lightbox Modal -->
+  <div id="previewModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-preview">
+      <div class="row-between">
+        <div class="preview-title-wrap">
+          <span id="previewTitle" class="ellipsis strong"></span>
+          <span id="previewCounter" class="count-pill small-pill hidden">1 / 1</span>
+        </div>
+        <button type="button" class="ghost-btn" id="closePreviewModalBtn" data-i18n="btnClose">关闭</button>
+      </div>
+      <div class="preview-stage mt-12">
+        <button type="button" id="previewPrevBtn" class="preview-nav-btn prev hidden" aria-label="Previous">‹</button>
+        <div id="previewBody" class="preview-body"></div>
+        <button type="button" id="previewNextBtn" class="preview-nav-btn next hidden" aria-label="Next">›</button>
+      </div>
+      <div class="row-between mt-12">
+        <span id="previewHintText" class="muted small" data-i18n="previewHint">长按图片可保存 · 双击缩放 · 左右滑切换</span>
+        <a id="previewDownloadLink" class="primary-btn small-btn" href="#" data-i18n="downloadOriginal">下载原文件</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Window AirDrop-Style Drag & Drop Portal -->
+  <div id="globalDropOverlay" class="global-drop-overlay hidden" aria-hidden="true">
+    <div class="global-drop-card">
+      <div class="global-drop-icon">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"></path>
+        </svg>
+      </div>
+      <div class="global-drop-title" data-i18n="dropPortalTitle">松开即可极速传到 Windows</div>
+      <div class="global-drop-sub" data-i18n="dropPortalSub">支持多文件与整个文件夹原结构上传</div>
+    </div>
+  </div>
+
+  <!-- Live Windows Clipboard Quick-Copy Floating Banner -->
+  <div id="quickCopyBanner" class="quick-copy-banner hidden">
+    <div class="quick-copy-text">
+      <div class="quick-copy-title" data-i18n="quickCopyTitle">来自 Windows 剪贴板</div>
+      <div id="quickCopyPreview" class="quick-copy-preview"></div>
+    </div>
+    <button type="button" id="quickCopyActionBtn" class="primary-btn small-btn" data-i18n="quickCopyBtn">一键复制</button>
+    <button type="button" id="quickCopyDismissBtn" class="icon-close-btn" aria-label="Close">×</button>
+  </div>
+
+  <!-- Floating Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>AirBridge</AssemblyName>
+    <RootNamespace>AirBridge</RootNamespace>
+    <Version>2.0.0</Version>
+    <Authors>AirBridge Contributors</Authors>
+    <Copyright>Copyright (c) 2026 AirBridge Contributors</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Description>Zero-dependency, Apple-inspired high-speed LAN file transfer between iOS and Windows</Description>
+    <ApplicationIcon>Assets\AirBridge.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>AirBridge.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\AirBridge.ico" LogicalName="AirBridge.Assets.AirBridge.ico" />
+    <EmbeddedResource Include="Assets\AirBridge_256.png" LogicalName="AirBridge.Assets.AirBridge_256.png" />
+    <EmbeddedResource Include="Assets\AirBridge_180_fullbleed.png" LogicalName="AirBridge.Assets.AirBridge_180_fullbleed.png" />
+    <EmbeddedResource Include="Assets\AirBridge_192_fullbleed.png" LogicalName="AirBridge.Assets.AirBridge_192_fullbleed.png" />
+    <EmbeddedResource Include="WebUI\index.html" LogicalName="AirBridge.WebUI.index.html" />
+    <EmbeddedResource Include="WebUI\app.css" LogicalName="AirBridge.WebUI.app.css" />
+    <EmbeddedResource Include="WebUI\app.js" LogicalName="AirBridge.WebUI.app.js" />
+    <EmbeddedResource Include="WebUI\manifest.json" LogicalName="AirBridge.WebUI.manifest.json" />
+  </ItemGroup>
+
+</Project>

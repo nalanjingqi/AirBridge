@@ -1,0 +1,40 @@
+# Build & publish outputs
+bin/
+obj/
+release/
+dist/
+publish/
+artifacts/
+
+# IDE & editor files
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# Logs, dumps & temp files
+*.log
+*.tmp
+*.bak
+*.part
+*.part.meta.json
+TestResults/
+coverage/
+
+# Local certificates & secrets (never commit generated private keys)
+*.pfx
+*.p12
+*.key
+*.cer
+*.crt
+
+# OS junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
