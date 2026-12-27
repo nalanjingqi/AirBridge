@@ -65,7 +65,7 @@
 # 编译 Release
 dotnet build AirBridge.sln -c Release
 
-# 运行全部 16 项自动化验证测试
+# 运行全部 17 项自动化验证测试
 dotnet run --project tests\AirBridge.Tests\AirBridge.Tests.csproj -c Release --no-build
 
 # 一键打包轻量单文件程序（依赖本机 .NET 运行时，约 1.4 MB）

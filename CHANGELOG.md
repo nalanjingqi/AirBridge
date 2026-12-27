@@ -2,6 +2,18 @@
 
 All notable changes to **AirBridge** are documented in this file.
 
+## [2.0.1] - 2026-12-27
+
+### Fixed & Improved
+- **iOS Safari Video Transfer Resilience (Zero-Stall Upload Engine)**:
+  - Added a dedicated persistent **Binary WebSocket Upload Tunnel** (`/ws/upload/{uploadId}`) as the primary transport for multi-chunk iOS video uploads — eliminating HTTP/1.1 Keep-Alive connection reuse stalls, repeated mDNS lookups, and `Expect: 100-continue` pauses.
+  - Materialized chunk slices into in-memory `ArrayBuffer` (`blob.arrayBuffer()` + `FileReader` fallback) before sending and lowered iOS chunk size to **1 MB** to bypass WebKit's non-zero `File.slice` IPC streaming deadlock and keep iOS Safari WebContent RAM low on 4K videos.
+  - Upgraded the HTTP fallback engine to use `POST` with `?close=1` (`Connection: close`), `Cache-Control: no-store`, a fast **6-second** no-progress watchdog, automatic server `/status` chunk sync on retry, `fetch()` fallback on alternating retries, and request timeouts on `/init` and `/complete`.
+  - Added a byte-0 **Direct-Stream Fallback** (`POST /api/upload/direct`) for sandboxed iOS Photos videos if non-zero slice reads ever fail, plus idempotent `/complete` retry caching and Windows Defender `File.Move` lock retries.
+  - Injected per-startup cache-busting asset versions (`/app.js?v=...`, `/app.css?v=...`) so iPhone Safari always loads fresh frontend code after host updates.
+- **17-Test Automated Verification Suite**:
+  - Added Test 17 covering client `maxChunkSize` caps, `POST /chunk` + `?close=1` (`Connection: close`), idempotent `/complete` retries, transient antivirus lock recovery, `/api/upload/direct` fallback, asset cache-busting, and fragmented Binary WebSocket tunnel uploads with SHA-256 verification.
+
 ## [2.0.0] - 2026-12-27
 
 ### Added

@@ -27,6 +27,42 @@ public sealed class LanServer : IAsyncDisposable
 {
     public const int ChunkSizeBytes = 8 * 1024 * 1024; // 8 MB per chunk
     private const string AuthCookieName = "ab_token";
+    private static readonly string WebAssetVersion = Guid.NewGuid().ToString("N")[..8];
+    private static readonly object TraceLogLock = new();
+    private static readonly string TraceLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AirBridge",
+        "upload-trace.log");
+
+    private static void LogUploadTrace(string line)
+    {
+        try
+        {
+            lock (TraceLogLock)
+            {
+                string? dir = Path.GetDirectoryName(TraceLogPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                if (File.Exists(TraceLogPath) && new FileInfo(TraceLogPath).Length > 200 * 1024)
+                {
+                    File.WriteAllText(TraceLogPath, string.Empty, Encoding.UTF8);
+                }
+                File.AppendAllText(TraceLogPath, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}", Encoding.UTF8);
+            }
+        }
+        catch
+        {
+            // Non-fatal diagnostic trace
+        }
+    }
+
+    private static void ApplyUploadResponseHeaders(HttpContext ctx)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        if (string.Equals(ctx.Request.Query["close"].FirstOrDefault(), "1", StringComparison.Ordinal))
+        {
+            ctx.Response.Headers.Connection = "close";
+        }
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -134,7 +170,7 @@ public sealed class LanServer : IAsyncDisposable
             kestrel.Limits.MinRequestBodyDataRate = null;  // Never abort slow mobile Wi-Fi uploads
             kestrel.Limits.MinResponseDataRate = null;     // Never abort paused/slow multi-GB downloads to iPhone
             kestrel.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(30);
-            kestrel.Limits.RequestHeadersTimeout = TimeSpan.FromMinutes(2);
+            kestrel.Limits.RequestHeadersTimeout = TimeSpan.FromMinutes(3);
 
             if (httpsCert != null)
             {
@@ -235,19 +271,25 @@ public sealed class LanServer : IAsyncDisposable
                 SetAuthCookie(ctx, queryToken);
             }
 
-            ctx.Response.Headers.CacheControl = "no-store";
-            return Results.Content(ReadEmbeddedResource("AirBridge.WebUI.index.html"), "text/html; charset=utf-8");
+            ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            ctx.Response.Headers.Pragma = "no-cache";
+            string html = ReadEmbeddedResource("AirBridge.WebUI.index.html")
+                .Replace("href=\"/app.css\"", $"href=\"/app.css?v={WebAssetVersion}\"", StringComparison.Ordinal)
+                .Replace("src=\"/app.js\"", $"src=\"/app.js?v={WebAssetVersion}\"", StringComparison.Ordinal);
+            return Results.Content(html, "text/html; charset=utf-8");
         });
 
         app.MapGet("/app.css", (HttpContext ctx) =>
         {
-            ctx.Response.Headers.CacheControl = "no-cache";
+            ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            ctx.Response.Headers.Pragma = "no-cache";
             return Results.Content(ReadEmbeddedResource("AirBridge.WebUI.app.css"), "text/css; charset=utf-8");
         });
 
         app.MapGet("/app.js", (HttpContext ctx) =>
         {
-            ctx.Response.Headers.CacheControl = "no-cache";
+            ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+            ctx.Response.Headers.Pragma = "no-cache";
             return Results.Content(ReadEmbeddedResource("AirBridge.WebUI.app.js"), "application/javascript; charset=utf-8");
         });
 
@@ -365,6 +407,7 @@ public sealed class LanServer : IAsyncDisposable
         app.MapPost("/api/upload/init", async (HttpContext ctx) =>
         {
             if (!IsAuthorized(ctx)) return UnauthorizedResult();
+            ApplyUploadResponseHeaders(ctx);
 
             InitUploadRequest? req;
             try
@@ -402,8 +445,10 @@ public sealed class LanServer : IAsyncDisposable
                     req.TotalBytes,
                     source,
                     req.FileKey,
-                    req.RelativePath);
+                    req.RelativePath,
+                    req.MaxChunkSize);
 
+                LogUploadTrace($"INIT conn={ctx.Connection.Id} id={session.UploadId} file={session.SafeFileName} bytes={session.TotalBytes} chunk={session.ChunkSize}x{session.TotalChunks} resumed={resumed} done={session.GetCompletedChunksSnapshot().Length}");
                 return Results.Json(new
                 {
                     uploadId = session.UploadId,
@@ -425,6 +470,7 @@ public sealed class LanServer : IAsyncDisposable
         app.MapGet("/api/upload/{uploadId}/status", (HttpContext ctx, string uploadId) =>
         {
             if (!IsAuthorized(ctx)) return UnauthorizedResult();
+            ApplyUploadResponseHeaders(ctx);
             var session = _hub.GetUploadSession(uploadId);
             if (session == null) return Results.NotFound(new { error = "上传会话不存在" });
 
@@ -439,9 +485,12 @@ public sealed class LanServer : IAsyncDisposable
             }, JsonOptions);
         });
 
-        app.MapPut("/api/upload/{uploadId}/chunk", async (HttpContext ctx, string uploadId) =>
+        // Support BOTH PUT (legacy/tests) and POST (more reliable across iOS Safari CFNetwork HTTP/1.1 Keep-Alive)
+        Func<HttpContext, string, Task<IResult>> handleChunkUpload = async (HttpContext ctx, string uploadId) =>
         {
             if (!IsAuthorized(ctx)) return UnauthorizedResult();
+            ApplyUploadResponseHeaders(ctx);
+
             var session = _hub.GetUploadSession(uploadId);
             if (session == null) return Results.NotFound(new { error = "上传会话不存在或已取消" });
 
@@ -463,11 +512,13 @@ public sealed class LanServer : IAsyncDisposable
                 chunkIndex = parsedIdx;
             }
 
+            long startTick = Environment.TickCount64;
             try
             {
                 (long receivedBytes, double speedBps) = await _hub.WriteUploadChunkAsync(
                     session, offset, ctx.Request.Body, ctx.RequestAborted, chunkIndex);
 
+                LogUploadTrace($"HTTP_CHUNK_OK method={ctx.Request.Method} conn={ctx.Connection.Id} id={uploadId} idx={chunkIndex} close={ctx.Request.Query["close"].FirstOrDefault() ?? "0"} a={ctx.Request.Query["a"].FirstOrDefault() ?? "1"} ms={Environment.TickCount64 - startTick}");
                 return Results.Json(new
                 {
                     ok = true,
@@ -480,17 +531,120 @@ public sealed class LanServer : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
+                LogUploadTrace($"HTTP_CHUNK_CANCEL conn={ctx.Connection.Id} id={uploadId} idx={chunkIndex} ms={Environment.TickCount64 - startTick}");
                 return Results.StatusCode(499);
             }
             catch (InvalidOperationException ex)
             {
+                LogUploadTrace($"HTTP_CHUNK_ERR conn={ctx.Connection.Id} id={uploadId} idx={chunkIndex} err={ex.Message}");
                 return Results.BadRequest(new { error = ex.Message });
+            }
+        };
+
+        app.MapPut("/api/upload/{uploadId}/chunk", handleChunkUpload);
+        app.MapPost("/api/upload/{uploadId}/chunk", handleChunkUpload);
+
+        // Single-stream direct upload fallback (bypasses iOS Photos File.slice non-zero offset bugs cleanly)
+        app.MapPost("/api/upload/direct", async (HttpContext ctx) =>
+        {
+            if (!IsAuthorized(ctx)) return UnauthorizedResult();
+            ApplyUploadResponseHeaders(ctx);
+
+            string? rawName = ctx.Request.Query["filename"].FirstOrDefault()
+                              ?? ctx.Request.Headers["X-Filename"].FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(rawName))
+            {
+                try { rawName = Uri.UnescapeDataString(rawName); } catch { }
+            }
+            if (string.IsNullOrWhiteSpace(rawName))
+            {
+                return Results.BadRequest(new { ok = false, error = "缺少文件名" });
+            }
+
+            string? fileKey = ctx.Request.Query["fileKey"].FirstOrDefault()
+                              ?? ctx.Request.Headers["X-File-Key"].FirstOrDefault();
+            string? relativePath = ctx.Request.Query["relativePath"].FirstOrDefault()
+                                   ?? ctx.Request.Headers["X-Relative-Path"].FirstOrDefault();
+            string? expectedSha256 = ctx.Request.Query["sha256"].FirstOrDefault()
+                                     ?? ctx.Request.Headers["X-Expected-Sha256"].FirstOrDefault();
+            string source = ctx.Request.Query["source"].FirstOrDefault() ?? "iPhone";
+            string? replaceUploadId = ctx.Request.Query["replaceUploadId"].FirstOrDefault();
+
+            long totalBytes = ctx.Request.ContentLength ?? 0;
+            if (totalBytes <= 0 && long.TryParse(ctx.Request.Query["totalBytes"].FirstOrDefault(), out long qLen) && qLen > 0)
+            {
+                totalBytes = qLen;
+            }
+
+            bool alreadyApproved = false;
+            if (!string.IsNullOrWhiteSpace(replaceUploadId) && _hub.GetUploadSession(replaceUploadId) != null)
+            {
+                alreadyApproved = true;
+                _hub.CancelUploadSession(replaceUploadId);
+            }
+            else if (_hub.HasResumableSessionFor(fileKey, totalBytes))
+            {
+                alreadyApproved = true;
+            }
+
+            if (!alreadyApproved && _hub.Settings.RequireConfirmBeforeReceive)
+            {
+                bool allowed = await _hub.RequestReceiveApprovalAsync(rawName, totalBytes, source, NormalizeRemoteIp(ctx), ctx.RequestAborted);
+                if (!allowed)
+                {
+                    return Results.Json(new { ok = false, error = "电脑端已拒绝接收该文件（或确认超时）" }, JsonOptions, statusCode: 403);
+                }
+            }
+
+            try
+            {
+                var record = await _hub.SaveDirectStreamAsync(
+                    rawName,
+                    ctx.Request.Body,
+                    totalBytes,
+                    source,
+                    ctx.RequestAborted,
+                    isClipboardImage: false,
+                    fileKey: fileKey,
+                    relativePath: relativePath,
+                    expectedSha256: expectedSha256);
+
+                return Results.Json(new
+                {
+                    ok = true,
+                    id = record.Id,
+                    fileName = record.FileName,
+                    savedBytes = record.ReceivedBytes,
+                    sha256Hex = record.Sha256Hex,
+                    integrityVerified = record.IntegrityVerified
+                }, JsonOptions);
+            }
+            catch (OperationCanceledException)
+            {
+                return Results.StatusCode(499);
+            }
+            catch (IntegrityMismatchException ex)
+            {
+                return Results.Json(new { ok = false, error = ex.Message }, JsonOptions, statusCode: 422);
+            }
+            catch (IOException ioEx)
+            {
+                return Results.Json(new { ok = false, error = ioEx.Message }, JsonOptions, statusCode: 507);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.BadRequest(new { ok = false, error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: 500);
             }
         });
 
         app.MapPost("/api/upload/{uploadId}/complete", async (HttpContext ctx, string uploadId) =>
         {
             if (!IsAuthorized(ctx)) return UnauthorizedResult();
+            ApplyUploadResponseHeaders(ctx);
 
             string? expectedSha256 = null;
             if (ctx.Request.ContentLength is > 0 || (ctx.Request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true))
@@ -508,7 +662,9 @@ public sealed class LanServer : IAsyncDisposable
 
             try
             {
-                var record = _hub.CompleteUploadSession(uploadId, isClipboardImage: false, expectedSha256: expectedSha256);
+                // Run disk flush / SHA-256 / antivirus-retry File.Move on background pool so Kestrel I/O threads stay responsive
+                var record = await Task.Run(() => _hub.CompleteUploadSession(uploadId, isClipboardImage: false, expectedSha256: expectedSha256));
+                LogUploadTrace($"COMPLETE_OK conn={ctx.Connection.Id} id={uploadId} file={record.FileName} bytes={record.ReceivedBytes}");
                 return Results.Json(new
                 {
                     ok = true,
@@ -1068,6 +1224,55 @@ public sealed class LanServer : IAsyncDisposable
             }
         });
 
+        // Dedicated binary WebSocket chunk upload tunnel (single persistent TCP stream, zero HTTP/1.1 Keep-Alive stalls on iOS Safari!)
+        app.Map("/ws/upload/{uploadId}", async (HttpContext ctx, string uploadId) =>
+        {
+            if (!ctx.WebSockets.IsWebSocketRequest)
+            {
+                ctx.Response.StatusCode = 400;
+                return;
+            }
+            if (!IsAuthorized(ctx))
+            {
+                ctx.Response.StatusCode = 401;
+                return;
+            }
+
+            var session = _hub.GetUploadSession(uploadId);
+            if (session == null)
+            {
+                ctx.Response.StatusCode = 404;
+                return;
+            }
+
+            using WebSocket ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            LogUploadTrace($"WS_OPEN conn={ctx.Connection.Id} id={uploadId} file={session.SafeFileName} chunks={session.TotalChunks}");
+            try
+            {
+                await _hub.HandleWebSocketUploadAsync(session, ws, ctx.RequestAborted, LogUploadTrace);
+            }
+            catch (OperationCanceledException)
+            {
+                LogUploadTrace($"WS_CANCEL conn={ctx.Connection.Id} id={uploadId}");
+            }
+            catch (Exception ex)
+            {
+                LogUploadTrace($"WS_ERR conn={ctx.Connection.Id} id={uploadId} err={ex.GetType().Name}:{ex.Message}");
+            }
+            finally
+            {
+                LogUploadTrace($"WS_CLOSE conn={ctx.Connection.Id} id={uploadId} state={ws.State}");
+                if (ws.State == WebSocketState.CloseReceived)
+                {
+                    try { await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None); } catch { }
+                }
+                else if (ws.State == WebSocketState.Open)
+                {
+                    try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None); } catch { }
+                }
+            }
+        });
+
         return app;
     }
 
@@ -1240,7 +1445,7 @@ public sealed class LanServer : IAsyncDisposable
         private readonly Action<long>? _onBytesRead;
 
         public CountingReadFileStream(string path, Action<long>? onBytesRead)
-            : base(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, UploadSession.StreamBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan)
+            : base(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, UploadSession.StreamBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan)
         {
             _onBytesRead = onBytesRead;
         }
@@ -1302,6 +1507,7 @@ public sealed class LanServer : IAsyncDisposable
         public string? Source { get; set; }
         public string? FileKey { get; set; }
         public string? RelativePath { get; set; }
+        public int? MaxChunkSize { get; set; }
     }
 
     private sealed class BackupCheckRequest

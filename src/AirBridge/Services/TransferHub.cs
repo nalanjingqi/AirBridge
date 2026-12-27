@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -61,6 +62,8 @@ public sealed class TransferHub : IDisposable
     private readonly List<ReceivedFileItem> _receivedFiles = new();
     private readonly List<TextMessageItem> _textMessages = new();
     private readonly ConcurrentDictionary<string, UploadSession> _uploadSessions = new();
+    private readonly ConcurrentDictionary<string, ReceivedFileItem> _completedUploadsCache = new();
+    private readonly ConcurrentQueue<string> _completedUploadsOrder = new();
     private readonly ConcurrentDictionary<string, ConnectedClientInfo> _clients = new();
     private readonly ConcurrentDictionary<string, PendingTransferApproval> _pendingApprovals = new();
     private readonly HashSet<string> _trustedIps = new(StringComparer.OrdinalIgnoreCase);
@@ -652,7 +655,9 @@ public sealed class TransferHub : IDisposable
         long totalBytes,
         string source = "iPhone",
         string? fileKey = null,
-        string? relativePath = null)
+        string? relativePath = null,
+        int? maxChunkSize = null,
+        bool allowResume = true)
     {
         string saveDir = Settings.SaveDirectory;
         Directory.CreateDirectory(saveDir);
@@ -661,7 +666,7 @@ public sealed class TransferHub : IDisposable
         string relativeSubdir = MimeTypeHelper.SanitizeRelativeDirectory(relativePath, extractDirectoryPart: true);
 
         // Attempt automatic resume if matching incomplete session exists (including persisted sessions across app restarts!)
-        if (!string.IsNullOrWhiteSpace(fileKey))
+        if (allowResume && !string.IsNullOrWhiteSpace(fileKey))
         {
             foreach (var existing in _uploadSessions.Values)
             {
@@ -714,6 +719,11 @@ public sealed class TransferHub : IDisposable
         string uploadId = Guid.NewGuid().ToString("N")[..16];
         string tempPath = Path.Combine(saveDir, $".airbridge_{uploadId}.part");
         int chunkSize = GetRecommendedChunkSize(normalizedTotal);
+        if (maxChunkSize is > 0)
+        {
+            int clampedClientCap = Math.Clamp(maxChunkSize.Value, 1024 * 1024, 32 * 1024 * 1024);
+            chunkSize = Math.Min(chunkSize, clampedClientCap);
+        }
         int totalChunks = normalizedTotal == 0 ? 0 : (int)((normalizedTotal + chunkSize - 1) / chunkSize);
 
         var session = new UploadSession
@@ -849,8 +859,191 @@ public sealed class TransferHub : IDisposable
         }
     }
 
+    public async Task HandleWebSocketUploadAsync(
+        UploadSession session,
+        WebSocket ws,
+        CancellationToken ct,
+        Action<string>? trace = null)
+    {
+        const int headerSize = 12; // [4-byte big-endian chunkIndex][8-byte big-endian offset]
+        byte[] recvBuffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        byte[] headerBuf = new byte[headerSize];
+        int activeChunkIndex = -1;
+
+        try
+        {
+            while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+            {
+                if (!_uploadSessions.ContainsKey(session.UploadId))
+                {
+                    await SendWsUploadJsonAsync(ws, new { ok = false, fatal = true, error = "上传会话不存在或已取消" }, ct);
+                    break;
+                }
+
+                WebSocketReceiveResult result = await ws.ReceiveAsync(recvBuffer, ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                if (result.MessageType == WebSocketMessageType.Text)
+                {
+                    string text = Encoding.UTF8.GetString(recvBuffer, 0, result.Count);
+                    while (!result.EndOfMessage)
+                    {
+                        result = await ws.ReceiveAsync(recvBuffer, ct);
+                    }
+                    if (text.Contains("ping", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await SendWsUploadJsonAsync(ws, new { type = "pong" }, ct);
+                    }
+                    continue;
+                }
+
+                if (result.MessageType != WebSocketMessageType.Binary)
+                {
+                    while (!result.EndOfMessage)
+                    {
+                        result = await ws.ReceiveAsync(recvBuffer, ct);
+                    }
+                    continue;
+                }
+
+                // Read 12-byte big-endian header (handles arbitrary WebSocket fragmentation safely)
+                long chunkStartTick = Environment.TickCount64;
+                int headerFilled = 0;
+                int firstSliceOffset = 0;
+                int firstSliceCount = 0;
+
+                if (result.Count > 0)
+                {
+                    int take = Math.Min(headerSize, result.Count);
+                    Buffer.BlockCopy(recvBuffer, 0, headerBuf, 0, take);
+                    headerFilled = take;
+                    firstSliceOffset = take;
+                    firstSliceCount = result.Count - take;
+                }
+
+                while (headerFilled < headerSize && !result.EndOfMessage)
+                {
+                    result = await ws.ReceiveAsync(recvBuffer, ct);
+                    if (result.MessageType == WebSocketMessageType.Close) break;
+                    int take = Math.Min(headerSize - headerFilled, result.Count);
+                    if (take > 0)
+                    {
+                        Buffer.BlockCopy(recvBuffer, 0, headerBuf, headerFilled, take);
+                        headerFilled += take;
+                    }
+                    firstSliceOffset = take;
+                    firstSliceCount = result.Count - take;
+                }
+
+                if (headerFilled < headerSize)
+                {
+                    await SendWsUploadJsonAsync(ws, new { ok = false, error = "无效的二进制分片头" }, ct);
+                    continue;
+                }
+
+                int chunkIndex = (int)BinaryPrimitives.ReadUInt32BigEndian(headerBuf.AsSpan(0, 4));
+                long offset = (long)BinaryPrimitives.ReadUInt64BigEndian(headerBuf.AsSpan(4, 8));
+
+                if (chunkIndex < 0 || chunkIndex >= session.TotalChunks || offset != (long)chunkIndex * session.ChunkSize)
+                {
+                    while (!result.EndOfMessage)
+                    {
+                        result = await ws.ReceiveAsync(recvBuffer, ct);
+                    }
+                    await SendWsUploadJsonAsync(ws, new { ok = false, chunkIndex, error = $"无效的分片索引或偏移量 ({chunkIndex}/{offset})" }, ct);
+                    continue;
+                }
+
+                var handle = session.GetOrOpenHandle();
+                activeChunkIndex = chunkIndex;
+                long written = 0;
+                long lastNotifyTick = Environment.TickCount64;
+
+                if (firstSliceCount > 0)
+                {
+                    await RandomAccess.WriteAsync(handle, recvBuffer.AsMemory(firstSliceOffset, firstSliceCount), offset, ct);
+                    written += firstSliceCount;
+                    RecordTransferBytes(firstSliceCount);
+                    session.UpdateInFlightProgress(chunkIndex, written, firstSliceCount);
+                }
+
+                while (!result.EndOfMessage)
+                {
+                    result = await ws.ReceiveAsync(recvBuffer, ct);
+                    if (result.MessageType == WebSocketMessageType.Close) break;
+                    if (result.Count > 0)
+                    {
+                        await RandomAccess.WriteAsync(handle, recvBuffer.AsMemory(0, result.Count), offset + written, ct);
+                        written += result.Count;
+                        RecordTransferBytes(result.Count);
+                        session.UpdateInFlightProgress(chunkIndex, written, result.Count);
+
+                        long now = Environment.TickCount64;
+                        if (now - lastNotifyTick >= 180)
+                        {
+                            UpdateReceivedProgress(session.UploadId, session.GetDisplayReceivedBytes(), session.GetAverageSpeedBytesPerSecond());
+                            lastNotifyTick = now;
+                        }
+                    }
+                }
+
+                session.ClearInFlight(chunkIndex);
+                activeChunkIndex = -1;
+
+                long expectedLen = session.GetExpectedChunkLength(chunkIndex);
+                if (written != expectedLen)
+                {
+                    trace?.Invoke($"WS_CHUNK_SHORT id={session.UploadId} idx={chunkIndex} got={written} exp={expectedLen}");
+                    await SendWsUploadJsonAsync(ws, new { ok = false, chunkIndex, error = $"分片 {chunkIndex} 大小不完整（期望 {expectedLen}，实际 {written}）" }, ct);
+                    continue;
+                }
+
+                session.MarkChunkCompleted(chunkIndex);
+                long displayBytes = session.GetDisplayReceivedBytes();
+                double speed = session.GetAverageSpeedBytesPerSecond();
+                UpdateReceivedProgress(session.UploadId, displayBytes, speed);
+
+                long elapsedMs = Math.Max(1, Environment.TickCount64 - chunkStartTick);
+                trace?.Invoke($"WS_CHUNK_OK id={session.UploadId} idx={chunkIndex}/{session.TotalChunks} bytes={written} ms={elapsedMs}");
+
+                await SendWsUploadJsonAsync(ws, new
+                {
+                    ok = true,
+                    chunkIndex,
+                    receivedBytes = displayBytes,
+                    totalBytes = session.TotalBytes,
+                    speedBps = Math.Round(speed)
+                }, ct);
+            }
+        }
+        finally
+        {
+            if (activeChunkIndex >= 0)
+            {
+                session.ClearInFlight(activeChunkIndex);
+            }
+            ArrayPool<byte>.Shared.Return(recvBuffer);
+        }
+    }
+
+    private static async Task SendWsUploadJsonAsync(WebSocket ws, object payload, CancellationToken ct)
+    {
+        if (ws.State != WebSocketState.Open) return;
+        byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, JsonOptions));
+        await ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+    }
+
     public ReceivedFileItem CompleteUploadSession(string uploadId, bool isClipboardImage = false, string? expectedSha256 = null)
     {
+        // Idempotent retry support: if client retried /complete after a dropped Wi-Fi response, return the saved record!
+        if (_completedUploadsCache.TryGetValue(uploadId, out var alreadyCompleted))
+        {
+            return alreadyCompleted;
+        }
+
         if (!_uploadSessions.TryGetValue(uploadId, out var session))
         {
             throw new KeyNotFoundException("找不到对应的上传会话");
@@ -869,8 +1062,6 @@ public sealed class TransferHub : IDisposable
             throw new InvalidOperationException(
                 $"文件尚未传输完整（已接收 {session.GetConfirmedBytes()} / {session.TotalBytes} 字节），无法合并保存");
         }
-
-        _uploadSessions.TryRemove(uploadId, out _);
 
         string? movedFinalPath = null;
         try
@@ -914,9 +1105,9 @@ public sealed class TransferHub : IDisposable
                     Settings.AutoOrganizeReceivedFiles);
             }
 
-            string finalPath = MimeTypeHelper.GetUniqueFilePath(targetDir, session.SafeFileName);
-            File.Move(session.TempFilePath, finalPath, overwrite: false);
+            string finalPath = MoveFileWithAntivirusRetry(session.TempFilePath, targetDir, session.SafeFileName);
             movedFinalPath = finalPath;
+            _uploadSessions.TryRemove(uploadId, out _);
             session.DeleteMetadataFile();
             long finalSize = new FileInfo(finalPath).Length;
 
@@ -977,6 +1168,7 @@ public sealed class TransferHub : IDisposable
                 IntegrityVerified = integrityVerified
             };
 
+            CacheCompletedUpload(uploadId, completedRecord);
             PersistHistorySnapshot();
 
             // Compute server-side SHA-256 fingerprint asynchronously when client didn't supply expected hash
@@ -1020,19 +1212,57 @@ public sealed class TransferHub : IDisposable
                 ClipboardImageReceivedFromPhone?.Invoke(completedRecord);
             }
             BroadcastEventFireAndForget("received_updated");
+            session.Dispose();
             return completedRecord;
         }
-        catch (Exception ex)
+        catch (IntegrityMismatchException ex)
         {
+            // Corrupted payload: remove session and clean up temporary file so next retry uploads clean data
+            _uploadSessions.TryRemove(uploadId, out _);
             MarkUploadFailed(uploadId, ex.Message);
             TryDeleteFile(session.TempFilePath);
             if (!string.IsNullOrEmpty(movedFinalPath)) TryDeleteFile(movedFinalPath);
             session.DeleteMetadataFile();
+            session.Dispose();
             throw;
         }
-        finally
+        catch
         {
-            session.Dispose();
+            // Transient I/O error (e.g. antivirus briefly locking a multi-GB video):
+            // NEVER destroy the completed .part file or remove the resumable session so client retry succeeds!
+            throw;
+        }
+    }
+
+    private void CacheCompletedUpload(string uploadId, ReceivedFileItem record)
+    {
+        _completedUploadsCache[uploadId] = record;
+        _completedUploadsOrder.Enqueue(uploadId);
+        while (_completedUploadsOrder.Count > 120 && _completedUploadsOrder.TryDequeue(out string? oldId))
+        {
+            _completedUploadsCache.TryRemove(oldId, out _);
+        }
+    }
+
+    private static string MoveFileWithAntivirusRetry(string sourceTempPath, string targetDir, string safeFileName)
+    {
+        int[] delaysMs = { 120, 220, 350, 500, 700, 900, 1100, 1300 };
+        for (int attempt = 0; ; attempt++)
+        {
+            string finalPath = MimeTypeHelper.GetUniqueFilePath(targetDir, safeFileName);
+            try
+            {
+                File.Move(sourceTempPath, finalPath, overwrite: false);
+                return finalPath;
+            }
+            catch (IOException) when (attempt < delaysMs.Length && File.Exists(sourceTempPath))
+            {
+                Thread.Sleep(delaysMs[attempt]);
+            }
+            catch (UnauthorizedAccessException) when (attempt < delaysMs.Length && File.Exists(sourceTempPath))
+            {
+                Thread.Sleep(delaysMs[attempt]);
+            }
         }
     }
 
@@ -1082,13 +1312,22 @@ public sealed class TransferHub : IDisposable
         long contentLength,
         string source,
         CancellationToken ct,
-        bool isClipboardImage = false)
+        bool isClipboardImage = false,
+        string? fileKey = null,
+        string? relativePath = null,
+        string? expectedSha256 = null)
     {
-        (UploadSession session, _) = CreateUploadSession(rawFileName, contentLength, source);
+        (UploadSession session, _, _) = CreateOrResumeUploadSession(
+            rawFileName,
+            contentLength,
+            source,
+            fileKey: fileKey,
+            relativePath: relativePath,
+            allowResume: false);
         try
         {
             await WriteUploadChunkAsync(session, 0, sourceStream, ct);
-            return CompleteUploadSession(session.UploadId, isClipboardImage);
+            return await Task.Run(() => CompleteUploadSession(session.UploadId, isClipboardImage, expectedSha256));
         }
         catch
         {

@@ -65,7 +65,7 @@
 # Build Release
 dotnet build AirBridge.sln -c Release
 
-# Run the full 16-test automated verification suite
+# Run the full 17-test automated verification suite
 dotnet run --project tests\AirBridge.Tests\AirBridge.Tests.csproj -c Release --no-build
 
 # Publish single-file executable (framework-dependent, ~1.4 MB)

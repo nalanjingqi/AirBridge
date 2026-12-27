@@ -9,11 +9,18 @@
   const STORAGE_BACKUP_KEYS = 'airbridge_backup_keys_v1';
   const MAX_LOCAL_BACKUP_KEYS = 5000;
   const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
-  const MAX_CHUNK_RETRIES = 8;
-  const STALL_TIMEOUT_MS = 45000;
+  const IOS_MAX_CHUNK_SIZE = 1 * 1024 * 1024; // 1 MB chunks keep iOS Safari RAM tiny & stream smoothly over WS/HTTP
+  const MAX_CHUNK_RETRIES = 12;
+  const STALL_TIMEOUT_MS = 6000;              // 6s zero-progress watchdog -> auto self-heal before user notices!
+  const RESPONSE_WAIT_TIMEOUT_MS = 8000;      // 8s max wait for server JSON ACK after bytes leave browser
+  const CHUNK_READ_TIMEOUT_MS = 6000;         // Max time to materialize a Blob slice into an ArrayBuffer
+  const API_FETCH_TIMEOUT_MS = 10000;         // Timeout for /init, /status, /complete so they never hang forever
+  const DIRECT_FALLBACK_MAX_BYTES = 1024 * 1024 * 1024; // Up to 1 GB can auto-fallback to byte-0 direct stream
   const MAX_PARALLEL_SMALL_FILES = 3;
-  const MAX_PARALLEL_CHUNKS = 3;
-  const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024; // >= 32 MB uses 3-way parallel chunks
+  const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const MAX_PARALLEL_CHUNKS = IS_IOS ? 2 : 3;
+  const LARGE_FILE_THRESHOLD = 32 * 1024 * 1024; // >= 32 MB uses dedicated chunk workers
 
   const I18N = {
     zh: {
@@ -180,6 +187,10 @@
       stResumeWait: '等待断点续传',
       stQueued: '排队等待',
       stAwaitingConfirm: '等待 Windows 弹窗确认接收...',
+      stReadingChunk: '读取分片 {0}/{1}…',
+      stRetryingChunk: '重连分片 {0}/{1} (第{2}次)…',
+      stFallbackDirect: '切换直传通道…',
+      stVerifyingHash: '校验完整性…',
       stPaused: '已暂停 ({0}%)',
       stSavedPc: '已保存到 Windows',
       btnCancel: '取消',
@@ -387,6 +398,10 @@
       stResumeWait: 'Waiting to resume',
       stQueued: 'Queued',
       stAwaitingConfirm: 'Waiting for Windows approval...',
+      stReadingChunk: 'Reading part {0}/{1}…',
+      stRetryingChunk: 'Retrying part {0}/{1} (#{2})…',
+      stFallbackDirect: 'Switching to direct stream…',
+      stVerifyingHash: 'Verifying integrity…',
       stPaused: 'Paused ({0}%)',
       stSavedPc: 'Saved to Windows',
       btnCancel: 'Cancel',
@@ -594,6 +609,10 @@
       stResumeWait: 'レジューム待機中',
       stQueued: '待機中',
       stAwaitingConfirm: 'Windows 側の承認を待機中...',
+      stReadingChunk: 'パート {0}/{1} 読込中…',
+      stRetryingChunk: 'パート {0}/{1} 再接続 ({2}回目)…',
+      stFallbackDirect: 'ダイレクト転送へ切替中…',
+      stVerifyingHash: '整合性を検証中…',
       stPaused: '一時停止 ({0}%)',
       stSavedPc: 'Windows に保存済み',
       btnCancel: '取消',
@@ -1001,21 +1020,115 @@
     };
   }
 
+  function readBlobViaFileReader(blob, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { reader.abort(); } catch {}
+        const e = new Error('SLICE_READ_TIMEOUT');
+        e.isSliceReadError = true;
+        reject(e);
+      }, timeoutMs);
+
+      reader.onload = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(reader.result);
+      };
+      reader.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const e = new Error('SLICE_READ_ERROR');
+        e.isSliceReadError = true;
+        reject(e);
+      };
+      reader.onabort = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const e = new Error('SLICE_READ_ABORTED');
+        e.isSliceReadError = true;
+        reject(e);
+      };
+      try {
+        reader.readAsArrayBuffer(blob);
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          const e = new Error(err?.message || 'SLICE_READ_ERROR');
+          e.isSliceReadError = true;
+          reject(e);
+        }
+      }
+    });
+  }
+
+  async function readBlobAsArrayBuffer(blob, expectedLen = -1, timeoutMs = CHUNK_READ_TIMEOUT_MS) {
+    const validateBuf = (buf) => {
+      if (!(buf instanceof ArrayBuffer)) {
+        const e = new Error('SLICE_INVALID_BUFFER');
+        e.isSliceReadError = true;
+        throw e;
+      }
+      if (expectedLen > 0 && buf.byteLength !== expectedLen) {
+        const e = new Error(`SLICE_LEN_MISMATCH_${buf.byteLength}_${expectedLen}`);
+        e.isSliceReadError = true;
+        throw e;
+      }
+      return buf;
+    };
+
+    if (typeof blob.arrayBuffer === 'function') {
+      let timerId = null;
+      try {
+        const buf = await Promise.race([
+          blob.arrayBuffer(),
+          new Promise((_, reject) => {
+            timerId = setTimeout(() => {
+              const e = new Error('SLICE_READ_TIMEOUT');
+              e.isSliceReadError = true;
+              reject(e);
+            }, timeoutMs);
+          }),
+        ]);
+        return validateBuf(buf);
+      } catch {
+        // Fallback to FileReader below (recovers on WebKit versions where blob.arrayBuffer() stalls)
+      } finally {
+        clearTimeout(timerId);
+      }
+    }
+
+    const frBuf = await readBlobViaFileReader(blob, timeoutMs);
+    return validateBuf(frBuf);
+  }
+
   async function computeFileSha256Hex(file) {
     if (!file) return null;
-    // Hardware-accelerated Web Crypto in HTTPS/secure context (up to 150 MB)
-    if (window.crypto?.subtle && file.size <= 150 * 1024 * 1024) {
-      const buf = await file.arrayBuffer();
+    // Cap whole-file ArrayBuffer allocation so iOS Safari never hits WebKit OOM JetSam on large videos!
+    // (Windows server automatically computes SHA-256 asynchronously on disk for larger videos.)
+    const subtleLimit = IS_IOS ? 16 * 1024 * 1024 : 24 * 1024 * 1024;
+    if (window.crypto?.subtle && file.size <= subtleLimit) {
+      const buf = await readBlobAsArrayBuffer(file, file.size, 10000);
       const digest = await window.crypto.subtle.digest('SHA-256', buf);
       return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
     }
-    // Pure-JS incremental fallback in plain HTTP LAN mode (up to 24 MB so Safari stays snappy)
-    if (file.size <= 24 * 1024 * 1024) {
+    // Pure-JS incremental fallback in plain HTTP LAN mode (capped at 8 MB on iOS so videos finalize instantly)
+    const jsLimit = IS_IOS ? 8 * 1024 * 1024 : 16 * 1024 * 1024;
+    if (file.size <= jsLimit) {
       const hasher = createJsSha256();
-      const sliceSize = 2 * 1024 * 1024;
+      const sliceSize = 1024 * 1024;
       for (let off = 0; off < file.size; off += sliceSize) {
-        const chunkBuf = await file.slice(off, Math.min(file.size, off + sliceSize)).arrayBuffer();
+        const end = Math.min(file.size, off + sliceSize);
+        const chunkBuf = await readBlobAsArrayBuffer(file.slice(off, end), end - off, 8000);
         hasher.update(new Uint8Array(chunkBuf));
+        await new Promise((r) => setTimeout(r, 0));
       }
       return hasher.hex();
     }
@@ -1430,7 +1543,12 @@
             showQuickCopyBanner(msg.data.message.content || '');
           }
           refreshState();
-        } else if (['shared_updated', 'received_updated', 'text_updated', 'clients_updated', 'library_updated', 'settings_updated'].includes(msg.type)) {
+        } else if (msg.type === 'received_updated') {
+          // While uploading large videos, don't flood Safari's 6-connection host pool with /api/state polls
+          if (!state.isQueueRunning) {
+            refreshState();
+          }
+        } else if (['shared_updated', 'text_updated', 'clients_updated', 'library_updated', 'settings_updated'].includes(msg.type)) {
           refreshState();
         }
       } catch {}
@@ -1569,7 +1687,9 @@
         chunkSize: state.chunkSize,
         totalChunks: 0,
         activeXhrs: new Set(),
+        activeSockets: new Set(),
         initAbortController: null,
+        liveNote: '',
         error: '',
       });
     }
@@ -1614,230 +1734,869 @@
     }
   }
 
+  function waitForForegroundAndOnline(maxMs = 600000) {
+    return new Promise((resolve) => {
+      const isReady = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
+      if (isReady()) { resolve(); return; }
+      const check = () => {
+        if (isReady()) {
+          cleanup();
+          resolve();
+        }
+      };
+      const cleanup = () => {
+        window.removeEventListener('online', check);
+        document.removeEventListener('visibilitychange', check);
+        clearTimeout(timer);
+      };
+      const timer = setTimeout(() => { cleanup(); resolve(); }, maxMs);
+      window.addEventListener('online', check);
+      document.addEventListener('visibilitychange', check);
+    });
+  }
+
+  async function apiFetchWithRetry(url, optionsFactory, item, maxAttempts = 6, timeoutMs = API_FETCH_TIMEOUT_MS) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (item.status === 'cancelled' || item.status === 'paused') {
+        throw new Error('ABORTED');
+      }
+      if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+        await waitForForegroundAndOnline();
+        if (item.status === 'cancelled' || item.status === 'paused') throw new Error('ABORTED');
+      }
+      const reqCtrl = new AbortController();
+      item.initAbortController = reqCtrl;
+      const reqTimer = setTimeout(() => {
+        try { reqCtrl.abort(); } catch {}
+      }, timeoutMs);
+      try {
+        const opts = optionsFactory(reqCtrl.signal) || {};
+        opts.signal = reqCtrl.signal;
+        if (!opts.cache) opts.cache = 'no-store';
+        const res = await apiFetch(url, opts);
+        clearTimeout(reqTimer);
+        if (item.initAbortController === reqCtrl) item.initAbortController = null;
+        // Retry transient 5xx (e.g. antivirus briefly locking a large video on /complete)
+        if (res.status >= 500 && res.status !== 507 && attempt < maxAttempts) {
+          const delayMs = Math.min(3500, 450 * Math.pow(1.5, attempt - 1));
+          await new Promise((r) => setTimeout(r, delayMs));
+          continue;
+        }
+        return res;
+      } catch (err) {
+        clearTimeout(reqTimer);
+        if (item.initAbortController === reqCtrl) item.initAbortController = null;
+        lastErr = err;
+        if (err?.message === 'UNAUTHORIZED' || item.status === 'cancelled' || item.status === 'paused') {
+          throw err;
+        }
+        // If iOS backgrounded Safari mid-request, wait for foreground without burning attempt budget
+        if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+          await waitForForegroundAndOnline();
+          attempt--;
+          continue;
+        }
+        if (attempt < maxAttempts) {
+          const delayMs = Math.min(3500, 450 * Math.pow(1.5, attempt - 1));
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+    }
+    throw lastErr || new Error(t('errNetLost'));
+  }
+
+  async function fetchServerCompletedChunks(uploadId, timeoutMs = 3500) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, timeoutMs);
+    try {
+      const url = `/api/upload/${encodeURIComponent(uploadId)}/status?close=1&ts=${Date.now()}`;
+      const res = await apiFetch(url, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+      if (res.status === 404) return { sessionLost: true };
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (data && Array.isArray(data.completedChunks)) {
+        return { completedChunks: data.completedChunks };
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function openUploadWebSocket(item, uploadId, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = withTokenUrl(`${proto}//${window.location.host}/ws/upload/${encodeURIComponent(uploadId)}`);
+      let ws;
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      ws.binaryType = 'arraybuffer';
+      item.activeSockets.add(ws);
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        item.activeSockets.delete(ws);
+        try { ws.close(); } catch {}
+        const e = new Error('WS_OPEN_TIMEOUT');
+        e.isNetworkDrop = true;
+        reject(e);
+      }, timeoutMs);
+
+      ws.onopen = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ws);
+      };
+      ws.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        item.activeSockets.delete(ws);
+        try { ws.close(); } catch {}
+        const e = new Error('WS_OPEN_ERROR');
+        e.isNetworkDrop = true;
+        reject(e);
+      };
+      ws.onclose = (ev) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        item.activeSockets.delete(ws);
+        const e = new Error(`WS_CLOSED_${ev.code || 0}`);
+        e.isNetworkDrop = true;
+        reject(e);
+      };
+    });
+  }
+
+  function sendChunkOverWebSocket(ws, chunkIdx, startOffset, chunkBuffer, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        const e = new Error('WS_NOT_OPEN');
+        e.isNetworkDrop = true;
+        reject(e);
+        return;
+      }
+
+      const payloadLen = chunkBuffer.byteLength;
+      const packet = new Uint8Array(12 + payloadLen);
+      const dv = new DataView(packet.buffer);
+      const hi = Math.floor(startOffset / 4294967296);
+      const lo = startOffset >>> 0;
+      dv.setUint32(0, chunkIdx >>> 0, false);
+      dv.setUint32(4, hi >>> 0, false);
+      dv.setUint32(8, lo >>> 0, false);
+      packet.set(new Uint8Array(chunkBuffer), 12);
+
+      let settled = false;
+      let lastProgressAt = performance.now();
+      let maxSent = 0;
+      let drainedAt = 0;
+
+      const cleanup = () => {
+        clearInterval(pollTimer);
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+      };
+
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      ws.onmessage = (ev) => {
+        if (settled) return;
+        let msg = null;
+        try { msg = JSON.parse(ev.data); } catch {}
+        if (!msg || msg.type === 'pong') return;
+        if (msg.fatal) {
+          const e = new Error(msg.error || 'SESSION_LOST');
+          e.httpStatus = 404;
+          fail(e);
+          return;
+        }
+        if (msg.ok && msg.chunkIndex === chunkIdx) {
+          settled = true;
+          cleanup();
+          onProgress(payloadLen);
+          resolve(msg);
+        } else if (msg.ok === false && (msg.chunkIndex === undefined || msg.chunkIndex === chunkIdx)) {
+          const e = new Error(msg.error || 'WS_CHUNK_REJECTED');
+          e.isNetworkDrop = true;
+          fail(e);
+        }
+      };
+
+      ws.onerror = () => {
+        const e = new Error(t('errNetLost'));
+        e.isNetworkDrop = true;
+        fail(e);
+      };
+
+      ws.onclose = () => {
+        const e = new Error(t('errNetLost'));
+        e.isNetworkDrop = true;
+        fail(e);
+      };
+
+      const pollTimer = setInterval(() => {
+        if (settled) return;
+        const now = performance.now();
+        const remaining = ws.bufferedAmount || 0;
+        const sent = Math.max(0, Math.min(payloadLen, packet.byteLength - remaining));
+        if (sent > maxSent) {
+          maxSent = sent;
+          lastProgressAt = now;
+          onProgress(sent);
+        }
+        if (remaining === 0 && drainedAt === 0) {
+          drainedAt = now;
+        }
+        const stalledSend = remaining > 0 && (now - lastProgressAt > STALL_TIMEOUT_MS);
+        const stalledAck = remaining === 0 && drainedAt > 0 && (now - drainedAt > RESPONSE_WAIT_TIMEOUT_MS);
+        if (stalledSend || stalledAck) {
+          try { ws.close(); } catch {}
+          const e = new Error(t('errStall'));
+          e.isNetworkDrop = true;
+          e.sentBytes = maxSent;
+          fail(e);
+        }
+      }, 80);
+
+      try {
+        ws.send(packet);
+      } catch (err) {
+        const e = new Error(err?.message || t('errNetLost'));
+        e.isNetworkDrop = true;
+        fail(e);
+      }
+    });
+  }
+
+  async function uploadPendingChunksViaWebSocket(item, pendingChunks, completedSet, chunkExpectedLen, onProgress, onConfirmed) {
+    let ws = null;
+    let sliceErrorCount = 0;
+    let consecutiveChunkStalls = 0;
+    let lastFailedChunk = -1;
+    let reconnects = 0;
+
+    const closeWs = () => {
+      if (!ws) return;
+      const cur = ws;
+      ws = null;
+      item.activeSockets.delete(cur);
+      try {
+        if (cur.readyState === WebSocket.OPEN || cur.readyState === WebSocket.CONNECTING) {
+          cur.close(1000, 'done');
+        }
+      } catch {}
+    };
+
+    try {
+      while (pendingChunks.length > 0) {
+        if (item.status === 'cancelled' || item.status === 'paused') return { status: 'aborted' };
+        if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+          closeWs();
+          await waitForForegroundAndOnline();
+          if (item.status === 'cancelled' || item.status === 'paused') return { status: 'aborted' };
+        }
+
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          closeWs();
+          try {
+            ws = await openUploadWebSocket(item, item.uploadId, 5000);
+          } catch {
+            return { status: 'fallback_http' };
+          }
+          if (item.status === 'cancelled' || item.status === 'paused') {
+            closeWs();
+            return { status: 'aborted' };
+          }
+        }
+
+        const chunkIdx = pendingChunks[0];
+        if (completedSet.has(chunkIdx)) {
+          pendingChunks.shift();
+          continue;
+        }
+
+        const startOffset = chunkIdx * item.chunkSize;
+        const expectedLen = chunkExpectedLen(chunkIdx);
+        const endOffset = startOffset + expectedLen;
+        const blob = item.file.slice(startOffset, endOffset);
+
+        let readNoteTimer = null;
+        try {
+          readNoteTimer = setTimeout(() => {
+            if (item.status === 'uploading') {
+              item.liveNote = t('stReadingChunk', chunkIdx + 1, item.totalChunks);
+              updateUploadItemDom(item);
+            }
+          }, 450);
+
+          const chunkBuffer = await readBlobAsArrayBuffer(blob, expectedLen, CHUNK_READ_TIMEOUT_MS);
+          clearTimeout(readNoteTimer);
+          readNoteTimer = null;
+
+          if (item.status === 'cancelled' || item.status === 'paused') return { status: 'aborted' };
+
+          await sendChunkOverWebSocket(ws, chunkIdx, startOffset, chunkBuffer, (loaded) => {
+            if (loaded > 0 && item.liveNote) item.liveNote = '';
+            onProgress(chunkIdx, Math.min(expectedLen, loaded));
+          });
+
+          pendingChunks.shift();
+          completedSet.add(chunkIdx);
+          consecutiveChunkStalls = 0;
+          lastFailedChunk = -1;
+          item.liveNote = '';
+          onConfirmed(chunkIdx, expectedLen);
+        } catch (err) {
+          clearTimeout(readNoteTimer);
+          readNoteTimer = null;
+          onProgress(chunkIdx, 0);
+          closeWs();
+
+          if (item.status === 'cancelled' || item.status === 'paused') return { status: 'aborted' };
+          if (err?.httpStatus === 404) return { status: 'session_lost' };
+
+          if (err?.isSliceReadError) {
+            sliceErrorCount++;
+            if (chunkIdx > 0 && sliceErrorCount >= 2 && item.size > 0 && item.size <= DIRECT_FALLBACK_MAX_BYTES) {
+              return { status: 'fallback_direct' };
+            }
+            if (sliceErrorCount >= 3) return { status: 'fallback_http' };
+            await new Promise((r) => setTimeout(r, 300));
+            continue;
+          }
+
+          if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+            await waitForForegroundAndOnline();
+            continue;
+          }
+
+          // Auto-sync server state immediately (exact same recovery as manual Pause -> Resume!)
+          const synced = await fetchServerCompletedChunks(item.uploadId, 3500);
+          if (synced?.sessionLost) return { status: 'session_lost' };
+          if (synced?.completedChunks) {
+            let skipped = false;
+            for (const doneIdx of synced.completedChunks) {
+              if (!completedSet.has(doneIdx)) {
+                completedSet.add(doneIdx);
+                onConfirmed(doneIdx, chunkExpectedLen(doneIdx));
+                if (doneIdx === chunkIdx) skipped = true;
+              }
+            }
+            if (skipped) {
+              if (pendingChunks[0] === chunkIdx) pendingChunks.shift();
+              consecutiveChunkStalls = 0;
+              item.liveNote = '';
+              continue;
+            }
+          }
+
+          if (chunkIdx === lastFailedChunk) consecutiveChunkStalls++;
+          else {
+            lastFailedChunk = chunkIdx;
+            consecutiveChunkStalls = 1;
+          }
+
+          reconnects++;
+          if (consecutiveChunkStalls >= 2 || reconnects >= 4) {
+            return { status: 'fallback_http' };
+          }
+
+          item.liveNote = t('stRetryingChunk', chunkIdx + 1, item.totalChunks, reconnects + 1);
+          updateUploadItemDom(item);
+          await new Promise((r) => setTimeout(r, 250 * reconnects));
+        }
+      }
+
+      return { status: 'done' };
+    } finally {
+      closeWs();
+    }
+  }
+
   async function uploadSingleFileParallel(item, concurrency) {
     if (item.status !== 'queued') return;
     item.status = state.requireConfirm ? 'awaiting_confirm' : 'uploading';
     item.error = '';
+    item.liveNote = '';
+    item.autoRecoverable = false;
     renderUploadQueue();
 
     try {
-      const initCtrl = new AbortController();
-      item.initAbortController = initCtrl;
-      const initRes = await apiFetch('/api/upload/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: initCtrl.signal,
-        body: JSON.stringify({
-          fileName: item.name,
-          totalBytes: item.size,
-          fileKey: item.fileKey,
-          relativePath: item.relativePath || '',
-          source: /iPad/i.test(navigator.userAgent) ? 'iPad' : 'iPhone',
-        }),
-      });
-      item.initAbortController = null;
+      // Up to 3 full session sync rounds (seamlessly recovers if Windows PC restarted mid-video!)
+      for (let syncRound = 1; syncRound <= 3; syncRound++) {
+        const initUrl = IS_IOS ? `/api/upload/init?close=1&ts=${Date.now()}` : '/api/upload/init';
+        const initRes = await apiFetchWithRetry(initUrl, () => {
+          const payload = {
+            fileName: item.name,
+            totalBytes: item.size,
+            fileKey: item.fileKey,
+            relativePath: item.relativePath || '',
+            source: /iPad/i.test(navigator.userAgent) ? 'iPad' : 'iPhone',
+          };
+          if (IS_IOS) {
+            payload.maxChunkSize = IOS_MAX_CHUNK_SIZE;
+          }
+          return {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          };
+        }, item, 6);
 
-      if (item.status === 'cancelled' || item.status === 'paused') return;
+        if (item.status === 'cancelled' || item.status === 'paused') return;
 
-      const initData = await initRes.json().catch(() => ({}));
-      if (!initRes.ok) {
-        throw new Error(initData.error || t('errInitFail', initRes.status));
-      }
-
-      if (item.status === 'cancelled') {
-        if (initData.uploadId) {
-          apiFetch(`/api/upload/${encodeURIComponent(initData.uploadId)}`, { method: 'DELETE' }).catch(() => {});
+        const initData = await initRes.json().catch(() => ({}));
+        if (!initRes.ok) {
+          throw new Error(initData.error || t('errInitFail', initRes.status));
         }
-        return;
-      }
-      if (item.status === 'paused') return;
-      item.status = 'uploading';
-      renderUploadQueue();
 
-      item.uploadId = initData.uploadId;
-      item.chunkSize = initData.chunkSize || state.chunkSize;
-      item.totalChunks = initData.totalChunks ?? (item.size === 0 ? 0 : Math.ceil(item.size / item.chunkSize));
-
-      const completedSet = new Set(Array.isArray(initData.completedChunks) ? initData.completedChunks : []);
-      const chunkExpectedLen = (idx) => Math.min(item.chunkSize, Math.max(0, item.size - idx * item.chunkSize));
-
-      let confirmedBytes = 0;
-      for (const idx of completedSet) {
-        confirmedBytes += chunkExpectedLen(idx);
-      }
-      if (completedSet.size === 0 && typeof initData.receivedBytes === 'number') {
-        confirmedBytes = initData.receivedBytes;
-      }
-
-      item.uploaded = Math.min(item.size, confirmedBytes);
-
-      if (initData.resumed && confirmedBytes > 0 && item.size > 0) {
-        const pct = Math.floor((confirmedBytes / item.size) * 100);
-        showToast(t('toastResumed', pct, item.name));
-        updateUploadItemDom(item);
-      }
-
-      // Build queue of only missing chunk indices
-      const pendingChunks = [];
-      for (let idx = 0; idx < item.totalChunks; idx++) {
-        if (!completedSet.has(idx)) {
-          pendingChunks.push(idx);
+        if (item.status === 'cancelled') {
+          if (initData.uploadId) {
+            apiFetch(`/api/upload/${encodeURIComponent(initData.uploadId)}`, { method: 'DELETE' }).catch(() => {});
+          }
+          return;
         }
-      }
+        if (item.status === 'paused') return;
+        item.status = 'uploading';
+        item.liveNote = '';
+        renderUploadQueue();
 
-      const inFlightLoaded = new Map();
-      const sessionStartTime = performance.now();
-      const sessionStartBytes = confirmedBytes;
-      let lastUiTick = 0;
-      let fatalError = null;
+        item.uploadId = initData.uploadId;
+        item.chunkSize = initData.chunkSize || state.chunkSize;
+        item.totalChunks = initData.totalChunks ?? (item.size === 0 ? 0 : Math.ceil(item.size / item.chunkSize));
 
-      const recalcProgress = (force = false) => {
-        let inFlightSum = 0;
-        for (const v of inFlightLoaded.values()) inFlightSum += v;
-        item.uploaded = Math.min(item.size, confirmedBytes + inFlightSum);
+        const completedSet = new Set(Array.isArray(initData.completedChunks) ? initData.completedChunks : []);
+        const chunkExpectedLen = (idx) => Math.min(item.chunkSize, Math.max(0, item.size - idx * item.chunkSize));
 
-        const now = performance.now();
-        const elapsedSec = Math.max(0.05, (now - sessionStartTime) / 1000);
-        item.speedBps = Math.max(0, item.uploaded - sessionStartBytes) / elapsedSec;
+        let confirmedBytes = 0;
+        for (const idx of completedSet) {
+          confirmedBytes += chunkExpectedLen(idx);
+        }
+        if (completedSet.size === 0 && typeof initData.receivedBytes === 'number') {
+          confirmedBytes = initData.receivedBytes;
+        }
 
-        if (force || now - lastUiTick >= 140) {
-          lastUiTick = now;
-          updateQueueSummary();
+        item.uploaded = Math.min(item.size, confirmedBytes);
+
+        if (initData.resumed && confirmedBytes > 0 && item.size > 0 && syncRound === 1) {
+          const pct = Math.floor((confirmedBytes / item.size) * 100);
+          showToast(t('toastResumed', pct, item.name));
           updateUploadItemDom(item);
         }
-      };
 
-      const workerCount = Math.min(Math.max(1, concurrency), Math.max(1, pendingChunks.length));
-      const runWorker = async () => {
-        while (!fatalError) {
-          if (item.status === 'cancelled' || item.status === 'paused') return;
-          const chunkIdx = pendingChunks.shift();
-          if (chunkIdx === undefined) return;
+        // Build queue of only missing chunk indices
+        const pendingChunks = [];
+        for (let idx = 0; idx < item.totalChunks; idx++) {
+          if (!completedSet.has(idx)) {
+            pendingChunks.push(idx);
+          }
+        }
 
-          const startOffset = chunkIdx * item.chunkSize;
-          const expectedLen = chunkExpectedLen(chunkIdx);
-          const endOffset = startOffset + expectedLen;
+        const inFlightLoaded = new Map();
+        const sessionStartTime = performance.now();
+        const sessionStartBytes = confirmedBytes;
+        let lastUiTick = 0;
+        let fatalError = null;
+        let sessionLost = false;
+        let fallbackDirectReason = null;
+        // On iOS always close HTTP sockets cleanly so CFNetwork never stalls on HTTP/1.1 Keep-Alive reuse
+        let forceFreshSocket = IS_IOS;
+        let sliceErrorCount = 0;
+        let zeroByteStallCount = 0;
+        // Dynamic concurrency throttle: if Wi-Fi/iOS resets a socket, gracefully step down to 1 sequential stream
+        let activeWorkerLimit = Math.min(Math.max(1, concurrency), Math.max(1, pendingChunks.length));
 
-          let done = false;
-          let lastErr = null;
+        const recalcProgress = (force = false) => {
+          let inFlightSum = 0;
+          for (const v of inFlightLoaded.values()) inFlightSum += v;
+          item.uploaded = Math.min(item.size, confirmedBytes + inFlightSum);
 
-          for (let attempt = 1; attempt <= MAX_CHUNK_RETRIES; attempt++) {
-            if (fatalError || item.status === 'cancelled' || item.status === 'paused') return;
+          const now = performance.now();
+          const elapsedSec = Math.max(0.05, (now - sessionStartTime) / 1000);
+          item.speedBps = Math.max(0, item.uploaded - sessionStartBytes) / elapsedSec;
 
-            const blob = item.file.slice(startOffset, endOffset);
-            inFlightLoaded.set(chunkIdx, 0);
+          if (force || now - lastUiTick >= 140) {
+            lastUiTick = now;
+            updateQueueSummary();
+            updateUploadItemDom(item);
+          }
+        };
 
-            try {
-              await sendIndexedChunkXhr(item, chunkIdx, startOffset, blob, (loaded) => {
-                inFlightLoaded.set(chunkIdx, Math.min(expectedLen, loaded));
-                recalcProgress(false);
-              });
-              inFlightLoaded.delete(chunkIdx);
-              completedSet.add(chunkIdx);
-              confirmedBytes += expectedLen;
+        // TIER 1 (Primary on iOS multi-chunk videos): Persistent Binary WebSocket Chunk Tunnel!
+        // Uses ONE continuous TCP stream — zero HTTP/1.1 Keep-Alive stalls, zero repeated mDNS lookups.
+        if (IS_IOS && pendingChunks.length > 1) {
+          const wsResult = await uploadPendingChunksViaWebSocket(
+            item,
+            pendingChunks,
+            completedSet,
+            chunkExpectedLen,
+            (cIdx, loaded) => {
+              if (loaded <= 0) inFlightLoaded.delete(cIdx);
+              else inFlightLoaded.set(cIdx, loaded);
+              recalcProgress(false);
+            },
+            (cIdx, len) => {
+              inFlightLoaded.delete(cIdx);
+              confirmedBytes += len;
               recalcProgress(true);
-              done = true;
-              break;
-            } catch (err) {
-              lastErr = err;
-              inFlightLoaded.delete(chunkIdx);
-              if (item.status === 'cancelled' || item.status === 'paused') return;
+            }
+          );
 
-              if (navigator.onLine === false) {
-                await waitForOnline(12000);
+          if (item.status === 'cancelled' || item.status === 'paused') return;
+          if (wsResult.status === 'session_lost') {
+            sessionLost = true;
+          } else if (wsResult.status === 'fallback_direct') {
+            fallbackDirectReason = 'slice_error';
+          }
+          // If wsResult.status === 'fallback_http', any remaining items in pendingChunks continue via Tier 2 HTTP below!
+        }
+
+        const runWorker = async (workerSlot) => {
+          while (!fatalError && !sessionLost && !fallbackDirectReason) {
+            if (item.status === 'cancelled' || item.status === 'paused') return;
+            // Respect adaptive concurrency downgrade cleanly
+            if (workerSlot >= activeWorkerLimit) return;
+            const chunkIdx = pendingChunks.shift();
+            if (chunkIdx === undefined) return;
+            if (completedSet.has(chunkIdx)) continue;
+
+            const startOffset = chunkIdx * item.chunkSize;
+            const expectedLen = chunkExpectedLen(chunkIdx);
+            const endOffset = startOffset + expectedLen;
+
+            let done = false;
+            let lastErr = null;
+            let attempt = 0;
+
+            while (attempt < MAX_CHUNK_RETRIES) {
+              if (fatalError || sessionLost || fallbackDirectReason || item.status === 'cancelled' || item.status === 'paused') return;
+
+              // Never burn retries while iPhone is backgrounded/locked or offline
+              if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+                await waitForForegroundAndOnline();
+                if (item.status === 'cancelled' || item.status === 'paused') return;
               }
-              const delayMs = Math.min(5000, 600 * Math.pow(1.6, attempt - 1));
-              await new Promise((r) => setTimeout(r, delayMs));
+
+              attempt++;
+              if (attempt > 1) {
+                item.liveNote = t('stRetryingChunk', chunkIdx + 1, item.totalChunks, attempt);
+                updateUploadItemDom(item);
+              }
+
+              const blob = item.file.slice(startOffset, endOffset);
+              inFlightLoaded.set(chunkIdx, 0);
+
+              let readNoteTimer = null;
+              try {
+                // Show reading indicator only if iOS Photos takes >450ms to materialize the slice
+                readNoteTimer = setTimeout(() => {
+                  if (item.status === 'uploading' && !fatalError && !sessionLost && !fallbackDirectReason) {
+                    item.liveNote = t('stReadingChunk', chunkIdx + 1, item.totalChunks);
+                    updateUploadItemDom(item);
+                  }
+                }, 450);
+
+                // Materialize slice into in-memory ArrayBuffer BEFORE send to bypass WebKit's
+                // broken non-zero File.slice Blob IPC streaming deadlock on iOS Safari .mov uploads!
+                const chunkBuffer = await readBlobAsArrayBuffer(blob, expectedLen, CHUNK_READ_TIMEOUT_MS);
+                clearTimeout(readNoteTimer);
+                readNoteTimer = null;
+
+                if (item.status === 'cancelled' || item.status === 'paused') return;
+
+                const useClose = IS_IOS || attempt > 1 || forceFreshSocket;
+                // Alternate to fetch() on even retries to bypass any wedged Safari XHR loader state
+                if (attempt >= 2 && attempt % 2 === 0) {
+                  await sendIndexedChunkFetch(item, chunkIdx, startOffset, chunkBuffer, attempt, useClose);
+                  inFlightLoaded.set(chunkIdx, expectedLen);
+                } else {
+                  await sendIndexedChunkXhr(
+                    item,
+                    chunkIdx,
+                    startOffset,
+                    chunkBuffer,
+                    attempt,
+                    useClose,
+                    (loaded) => {
+                      if (loaded > 0 && item.liveNote) {
+                        item.liveNote = '';
+                      }
+                      inFlightLoaded.set(chunkIdx, Math.min(expectedLen, loaded));
+                      recalcProgress(false);
+                    }
+                  );
+                }
+
+                inFlightLoaded.delete(chunkIdx);
+                completedSet.add(chunkIdx);
+                confirmedBytes += expectedLen;
+                item.liveNote = '';
+                recalcProgress(true);
+                done = true;
+                break;
+              } catch (err) {
+                clearTimeout(readNoteTimer);
+                readNoteTimer = null;
+                lastErr = err;
+                inFlightLoaded.delete(chunkIdx);
+                if (item.status === 'cancelled' || item.status === 'paused') return;
+
+                if (err?.httpStatus === 401) {
+                  fatalError = new Error('UNAUTHORIZED');
+                  abortAllItemXhrs(item);
+                  return;
+                }
+                if (err?.httpStatus === 404) {
+                  // Server restarted or session rotated -> transparently re-init and resume!
+                  sessionLost = true;
+                  abortAllItemXhrs(item);
+                  return;
+                }
+
+                // If iOS Photos sandbox refuses non-zero File.slice() reads, seamlessly switch to byte-0 direct stream!
+                if (err?.isSliceReadError) {
+                  sliceErrorCount++;
+                  if (chunkIdx > 0 && sliceErrorCount >= 2 && item.size > 0 && item.size <= DIRECT_FALLBACK_MAX_BYTES) {
+                    fallbackDirectReason = 'slice_error';
+                    abortAllItemXhrs(item);
+                    return;
+                  }
+                }
+
+                // Step down to 1 sequential stream & force fresh TCP socket after any network drop or stall
+                if (err?.isNetworkDrop || err?.httpStatus === 0) {
+                  forceFreshSocket = true;
+                  if (activeWorkerLimit > 1) {
+                    activeWorkerLimit = 1;
+                  }
+
+                  // Auto-sync with server (exact same fast recovery as manual Pause -> Resume!)
+                  const synced = await fetchServerCompletedChunks(item.uploadId, 3500);
+                  if (synced?.sessionLost) {
+                    sessionLost = true;
+                    abortAllItemXhrs(item);
+                    return;
+                  }
+                  if (synced?.completedChunks && synced.completedChunks.includes(chunkIdx)) {
+                    completedSet.add(chunkIdx);
+                    confirmedBytes += expectedLen;
+                    item.liveNote = '';
+                    recalcProgress(true);
+                    done = true;
+                    break;
+                  }
+
+                  if (chunkIdx > 0 && (err?.sentBytes ?? 0) === 0) {
+                    zeroByteStallCount++;
+                    if (zeroByteStallCount >= 2 && item.size > 0 && item.size <= DIRECT_FALLBACK_MAX_BYTES) {
+                      fallbackDirectReason = 'chunk_stall';
+                      abortAllItemXhrs(item);
+                      return;
+                    }
+                  }
+                }
+
+                // If the failure happened because user locked screen / switched app, pause until back in foreground
+                if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+                  await waitForForegroundAndOnline();
+                  attempt--;
+                  continue;
+                }
+
+                const delayMs = Math.min(3000, 250 * Math.pow(1.45, attempt - 1));
+                await new Promise((r) => setTimeout(r, delayMs));
+              }
+            }
+
+            if (!done && !fatalError && !sessionLost && !fallbackDirectReason && item.status !== 'cancelled' && item.status !== 'paused') {
+              fatalError = lastErr || new Error(t('errChunkFail'));
+              abortAllItemXhrs(item);
+              return;
             }
           }
+        };
 
-          if (!done && !fatalError && item.status !== 'cancelled' && item.status !== 'paused') {
-            fatalError = lastErr || new Error(t('errChunkFail'));
-            abortAllItemXhrs(item);
+        if (!sessionLost && !fallbackDirectReason && pendingChunks.length > 0) {
+          await Promise.all(Array.from({ length: activeWorkerLimit }, (_, idx) => runWorker(idx)));
+        }
+
+        // Seamless automatic fallback to single-stream byte-0 upload when iOS Safari blocks non-zero slices
+        if (fallbackDirectReason && item.status !== 'cancelled' && item.status !== 'paused') {
+          const directResult = await uploadDirectStreamFallback(
+            item,
+            item.uploadId,
+            fallbackDirectReason === 'slice_error'
+          );
+          if (item.status === 'cancelled' || item.status === 'paused') return;
+          if (directResult?.ok) {
+            item.uploaded = item.size;
+            item.liveNote = '';
+            item.status = 'done';
+            item.autoRecoverable = false;
+            item.verifiedHash = !!directResult.verifiedHash;
+            recordLocalBackupKey(item.fileKey);
+            renderUploadQueue();
+            showToast(directResult.verifiedHash ? t('toastSavedHash', item.name) : t('toastSaved', item.name), 'success');
             return;
           }
         }
-      };
 
-      if (pendingChunks.length > 0) {
-        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+        if (sessionLost && syncRound < 3 && item.status !== 'cancelled' && item.status !== 'paused') {
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
+        }
+        if (fatalError) throw fatalError;
+        if (item.status === 'cancelled' || item.status === 'paused') return;
+
+        let expectedSha256 = null;
+        if (state.verifySha256) {
+          item.liveNote = t('stVerifyingHash');
+          updateUploadItemDom(item);
+          try {
+            expectedSha256 = await computeFileSha256Hex(item.file);
+          } catch {}
+        }
+
+        const completeUrl = IS_IOS
+          ? `/api/upload/${encodeURIComponent(item.uploadId)}/complete?close=1&ts=${Date.now()}`
+          : `/api/upload/${encodeURIComponent(item.uploadId)}/complete`;
+        const doneRes = await apiFetchWithRetry(
+          completeUrl,
+          () => (expectedSha256
+            ? {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expectedSha256 }),
+              }
+            : { method: 'POST' }),
+          item,
+          6,
+          25000
+        );
+
+        if (doneRes.status === 404 && syncRound < 3) {
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
+        }
+
+        if (!doneRes.ok) {
+          const errData = await doneRes.json().catch(() => ({}));
+          throw new Error(errData.error || t('errCompleteFail'));
+        }
+
+        item.uploaded = item.size;
+        item.liveNote = '';
+        item.status = 'done';
+        item.autoRecoverable = false;
+        item.verifiedHash = !!expectedSha256;
+        recordLocalBackupKey(item.fileKey);
+        renderUploadQueue();
+        showToast(expectedSha256 ? t('toastSavedHash', item.name) : t('toastSaved', item.name), 'success');
+        return;
       }
 
-      if (fatalError) throw fatalError;
-      if (item.status === 'cancelled' || item.status === 'paused') return;
-
-      let expectedSha256 = null;
-      if (state.verifySha256) {
-        try {
-          expectedSha256 = await computeFileSha256Hex(item.file);
-        } catch {}
-      }
-
-      const completeOpts = expectedSha256
-        ? {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ expectedSha256 }),
-          }
-        : { method: 'POST' };
-
-      const doneRes = await apiFetch(`/api/upload/${encodeURIComponent(item.uploadId)}/complete`, completeOpts);
-      if (!doneRes.ok) {
-        const errData = await doneRes.json().catch(() => ({}));
-        throw new Error(errData.error || t('errCompleteFail'));
-      }
-
-      item.uploaded = item.size;
-      item.status = 'done';
-      item.verifiedHash = !!expectedSha256;
-      recordLocalBackupKey(item.fileKey);
-      renderUploadQueue();
-      showToast(expectedSha256 ? t('toastSavedHash', item.name) : t('toastSaved', item.name), 'success');
+      throw new Error(t('errChunkFail'));
     } catch (err) {
       item.initAbortController = null;
+      item.liveNote = '';
       if (item.status !== 'cancelled' && item.status !== 'paused') {
         item.status = 'error';
-        item.error = err?.message === 'UNAUTHORIZED' ? t('errUnauth') : (err?.message || t('errInterrupted'));
+        const isUnauth = err?.message === 'UNAUTHORIZED';
+        item.autoRecoverable = !isUnauth && !!(err?.isNetworkDrop || err?.httpStatus === 0 || navigator.onLine === false);
+        item.error = isUnauth ? t('errUnauth') : (err?.message || t('errInterrupted'));
         renderUploadQueue();
       }
     }
   }
 
-  function waitForOnline(maxMs) {
-    return new Promise((resolve) => {
-      if (navigator.onLine !== false) { resolve(); return; }
-      const done = () => {
-        window.removeEventListener('online', done);
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(done, maxMs);
-      window.addEventListener('online', done);
-    });
+  async function sendIndexedChunkFetch(item, chunkIdx, offset, payloadBuffer, attempt, forceClose) {
+    const closePart = forceClose ? '&close=1' : '';
+    const url = withTokenUrl(
+      `/api/upload/${encodeURIComponent(item.uploadId)}/chunk?offset=${offset}&chunkIndex=${chunkIdx}&a=${attempt}${closePart}&via=fetch&ts=${Date.now()}`
+    );
+    const ctrl = new AbortController();
+    item.initAbortController = ctrl;
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, RESPONSE_WAIT_TIMEOUT_MS + STALL_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        keepalive: false,
+        headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
+        body: payloadBuffer,
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        const e = new Error(t('errServer', res.status));
+        e.httpStatus = res.status;
+        e.isNetworkDrop = res.status >= 500 || res.status === 0;
+        throw e;
+      }
+    } catch (err) {
+      if (err?.httpStatus !== undefined) throw err;
+      const e = new Error(err?.name === 'AbortError' ? t('errStall') : t('errNetLost'));
+      e.httpStatus = 0;
+      e.isNetworkDrop = true;
+      e.sentBytes = 0;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (item.initAbortController === ctrl) item.initAbortController = null;
+    }
   }
 
-  function sendIndexedChunkXhr(item, chunkIdx, offset, blob, onProgress) {
+  function sendIndexedChunkXhr(item, chunkIdx, offset, payloadBuffer, attempt, forceClose, onProgress) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       item.activeXhrs.add(xhr);
 
+      const closePart = forceClose ? '&close=1' : '';
       const url = withTokenUrl(
-        `/api/upload/${encodeURIComponent(item.uploadId)}/chunk?offset=${offset}&chunkIndex=${chunkIdx}`
+        `/api/upload/${encodeURIComponent(item.uploadId)}/chunk?offset=${offset}&chunkIndex=${chunkIdx}&a=${attempt}${closePart}&ts=${Date.now()}`
       );
-      xhr.open('PUT', url, true);
+      // Use POST instead of PUT to avoid iOS Safari CFNetwork HTTP/1.1 PUT Keep-Alive reuse stalls
+      xhr.open('POST', url, true);
       xhr.withCredentials = true;
       xhr.timeout = 0;
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       if (state.token) xhr.setRequestHeader('X-AirBridge-Token', state.token);
 
       let lastActivity = performance.now();
+      let uploadDoneAt = 0;
+      let sentBytes = 0;
       const stallTimer = setInterval(() => {
-        if (performance.now() - lastActivity > STALL_TIMEOUT_MS) {
+        const now = performance.now();
+        const stalledSend = uploadDoneAt === 0 && (now - lastActivity > STALL_TIMEOUT_MS);
+        const stalledAck = uploadDoneAt > 0 && (now - uploadDoneAt > RESPONSE_WAIT_TIMEOUT_MS);
+        if (stalledSend || stalledAck) {
           clearInterval(stallTimer);
           xhr.abort();
-          reject(new Error(t('errStall')));
+          const e = new Error(t('errStall'));
+          e.isNetworkDrop = true;
+          e.httpStatus = 0;
+          e.sentBytes = sentBytes;
+          reject(e);
         }
-      }, 5000);
+      }, 1000);
 
       const cleanup = () => {
         clearInterval(stallTimer);
@@ -1845,19 +2604,192 @@
       };
 
       xhr.upload.onprogress = (ev) => {
-        lastActivity = performance.now();
+        if (ev.loaded > sentBytes) {
+          sentBytes = ev.loaded;
+          lastActivity = performance.now();
+        }
         if (ev.lengthComputable) onProgress(ev.loaded);
+      };
+      xhr.upload.onload = () => {
+        const now = performance.now();
+        lastActivity = now;
+        uploadDoneAt = now;
       };
 
       xhr.onload = () => {
         cleanup();
-        if (xhr.status >= 200 && xhr.status < 300) resolve();
-        else reject(new Error(t('errServer', xhr.status)));
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve();
+        } else {
+          const e = new Error(t('errServer', xhr.status));
+          e.httpStatus = xhr.status;
+          e.isNetworkDrop = xhr.status >= 500 || xhr.status === 0;
+          e.sentBytes = sentBytes;
+          reject(e);
+        }
       };
-      xhr.onerror = () => { cleanup(); reject(new Error(t('errNetLost'))); };
-      xhr.onabort = () => { cleanup(); reject(new Error(t('errAborted'))); };
-      xhr.send(blob);
+      xhr.onerror = () => {
+        cleanup();
+        const e = new Error(t('errNetLost'));
+        e.httpStatus = 0;
+        e.isNetworkDrop = true;
+        e.sentBytes = sentBytes;
+        reject(e);
+      };
+      xhr.onabort = () => {
+        cleanup();
+        const e = new Error(t('errAborted'));
+        e.httpStatus = 0;
+        e.isNetworkDrop = true;
+        e.sentBytes = sentBytes;
+        reject(e);
+      };
+      xhr.send(payloadBuffer);
     });
+  }
+
+  async function uploadDirectStreamFallback(item, replaceUploadId, skipClientHash = false) {
+    item.liveNote = t('stFallbackDirect');
+    item.uploaded = 0;
+    item.speedBps = 0;
+    updateUploadItemDom(item);
+    updateQueueSummary();
+
+    let expectedSha256 = null;
+    if (state.verifySha256 && !skipClientHash) {
+      try {
+        expectedSha256 = await computeFileSha256Hex(item.file);
+      } catch {}
+    }
+
+    const source = /iPad/i.test(navigator.userAgent) ? 'iPad' : 'iPhone';
+    let lastErr = null;
+    let replaceIdToSend = replaceUploadId || '';
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (item.status === 'cancelled' || item.status === 'paused') return { ok: false };
+      if (document.visibilityState === 'hidden' || navigator.onLine === false) {
+        await waitForForegroundAndOnline();
+        if (item.status === 'cancelled' || item.status === 'paused') return { ok: false };
+      }
+
+      const startTime = performance.now();
+      let lastUiTick = 0;
+
+      try {
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          item.activeXhrs.add(xhr);
+
+          const qs = new URLSearchParams();
+          qs.set('filename', item.name);
+          qs.set('totalBytes', String(item.size));
+          qs.set('source', source);
+          qs.set('close', '1');
+          qs.set('a', String(attempt));
+          qs.set('ts', String(Date.now()));
+          if (item.fileKey) qs.set('fileKey', item.fileKey);
+          if (item.relativePath) qs.set('relativePath', item.relativePath);
+          if (expectedSha256) qs.set('sha256', expectedSha256);
+          if (replaceIdToSend) qs.set('replaceUploadId', replaceIdToSend);
+
+          const url = withTokenUrl(`/api/upload/direct?${qs.toString()}`);
+          xhr.open('POST', url, true);
+          xhr.withCredentials = true;
+          xhr.timeout = 0;
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          if (state.token) xhr.setRequestHeader('X-AirBridge-Token', state.token);
+
+          let lastActivity = performance.now();
+          let sentBytes = 0;
+          const stallTimer = setInterval(() => {
+            if (performance.now() - lastActivity > 25000) {
+              clearInterval(stallTimer);
+              xhr.abort();
+              const e = new Error(t('errStall'));
+              e.isNetworkDrop = true;
+              e.httpStatus = 0;
+              reject(e);
+            }
+          }, 2000);
+
+          const cleanup = () => {
+            clearInterval(stallTimer);
+            item.activeXhrs.delete(xhr);
+          };
+
+          xhr.upload.onprogress = (ev) => {
+            if (ev.loaded > sentBytes) {
+              sentBytes = ev.loaded;
+              lastActivity = performance.now();
+              if (item.liveNote) item.liveNote = '';
+            }
+            if (ev.lengthComputable) {
+              item.uploaded = Math.min(item.size, ev.loaded);
+              const now = performance.now();
+              const elapsedSec = Math.max(0.05, (now - startTime) / 1000);
+              item.speedBps = item.uploaded / elapsedSec;
+              if (now - lastUiTick >= 140) {
+                lastUiTick = now;
+                updateQueueSummary();
+                updateUploadItemDom(item);
+              }
+            }
+          };
+          xhr.upload.onload = () => {
+            lastActivity = performance.now();
+          };
+
+          xhr.onload = () => {
+            cleanup();
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve();
+            } else {
+              let msg = t('errServer', xhr.status);
+              try {
+                const parsed = JSON.parse(xhr.responseText || '{}');
+                if (parsed?.error) msg = parsed.error;
+              } catch {}
+              const e = new Error(msg);
+              e.httpStatus = xhr.status;
+              e.isNetworkDrop = xhr.status >= 500 || xhr.status === 0;
+              reject(e);
+            }
+          };
+          xhr.onerror = () => {
+            cleanup();
+            const e = new Error(t('errNetLost'));
+            e.httpStatus = 0;
+            e.isNetworkDrop = true;
+            reject(e);
+          };
+          xhr.onabort = () => {
+            cleanup();
+            const e = new Error(t('errAborted'));
+            e.httpStatus = 0;
+            e.isNetworkDrop = true;
+            reject(e);
+          };
+          xhr.send(item.file);
+        });
+
+        item.uploadId = null;
+        return { ok: true, verifiedHash: !!expectedSha256 };
+      } catch (err) {
+        lastErr = err;
+        replaceIdToSend = ''; // Already consumed/cancelled on attempt 1
+        if (item.status === 'cancelled' || item.status === 'paused') return { ok: false };
+        if (err?.httpStatus === 401) throw new Error('UNAUTHORIZED');
+        if (err?.httpStatus === 403 || err?.httpStatus === 422 || err?.httpStatus === 507) throw err;
+        if (attempt < 3) {
+          item.liveNote = t('stFallbackDirect');
+          updateUploadItemDom(item);
+          await new Promise((r) => setTimeout(r, 900 * attempt));
+        }
+      }
+    }
+
+    throw lastErr || new Error(t('errChunkFail'));
   }
 
   function abortAllItemXhrs(item) {
@@ -1869,6 +2801,12 @@
       try { xhr.abort(); } catch {}
     }
     item.activeXhrs.clear();
+    if (item.activeSockets) {
+      for (const ws of Array.from(item.activeSockets)) {
+        try { ws.close(); } catch {}
+      }
+      item.activeSockets.clear();
+    }
   }
 
   function revokeUploadThumb(item) {
@@ -2016,9 +2954,13 @@
     const sub = card.querySelector('.item-sub');
     if (fill) fill.style.width = `${pct.toFixed(1)}%`;
     if (sub) {
-      const eta = item.speedBps > 0 ? formatEta((item.size - item.uploaded) / item.speedBps) : '';
-      const etaStr = eta ? t('etaShort', eta) : '';
-      sub.textContent = `${formatBytes(item.uploaded)} / ${formatBytes(item.size)} · ${pct.toFixed(0)}% · ${formatSpeed(item.speedBps)}${etaStr}`;
+      if (item.liveNote) {
+        sub.textContent = `${formatBytes(item.uploaded)} / ${formatBytes(item.size)} · ${pct.toFixed(0)}% · ${item.liveNote}`;
+      } else {
+        const eta = item.speedBps > 0 ? formatEta((item.size - item.uploaded) / item.speedBps) : '';
+        const etaStr = eta ? t('etaShort', eta) : '';
+        sub.textContent = `${formatBytes(item.uploaded)} / ${formatBytes(item.size)} · ${pct.toFixed(0)}% · ${formatSpeed(item.speedBps)}${etaStr}`;
+      }
     }
   }
 
@@ -2057,7 +2999,9 @@
         statusLine = `${formatBytes(u.size)} · ${t('stAwaitingConfirm')}`;
         actionHtml = `<button class="danger-btn" data-cancel-upload="${u.localId}">${escapeHtml(t('btnCancel'))}</button>`;
       } else if (u.status === 'uploading') {
-        statusLine = `${formatBytes(u.uploaded)} / ${formatBytes(u.size)} · ${pct.toFixed(0)}% · ${formatSpeed(u.speedBps)}`;
+        statusLine = u.liveNote
+          ? `${formatBytes(u.uploaded)} / ${formatBytes(u.size)} · ${pct.toFixed(0)}% · ${escapeHtml(u.liveNote)}`
+          : `${formatBytes(u.uploaded)} / ${formatBytes(u.size)} · ${pct.toFixed(0)}% · ${formatSpeed(u.speedBps)}`;
         actionHtml = `
           <button class="ghost-btn" data-pause-upload="${u.localId}">${escapeHtml(t('btnPause'))}</button>
           <button class="danger-btn" data-cancel-upload="${u.localId}">${escapeHtml(t('btnCancel'))}</button>`;
@@ -3451,13 +4395,37 @@
     if (e.target === els.previewModal) closePreviewModal();
   });
 
+  function autoRecoverInterruptedUploads() {
+    let recovered = 0;
+    for (const u of state.uploads) {
+      if (u.status === 'error' && u.autoRecoverable) {
+        u.status = 'queued';
+        u.error = '';
+        u.autoRecoverable = false;
+        recovered++;
+      }
+    }
+    if (recovered > 0) {
+      renderUploadQueue();
+      scheduleUploadWorkers();
+    }
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (state.isQueueRunning) acquireWakeLock();
       if (state.authenticated && !state.kickedByHost) {
-        refreshState();
+        autoRecoverInterruptedUploads();
+        if (!state.isQueueRunning) refreshState();
         connectWebSocket();
       }
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (state.authenticated && !state.kickedByHost) {
+      autoRecoverInterruptedUploads();
+      connectWebSocket();
     }
   });
 

@@ -44,6 +44,7 @@ internal static class Program
         await RunAsyncTest("Feature 5: Connection Diagnostics Engine + HTTPS Companion /cert-guide Illustrated Page", TestDiagnosticsAndHttpsCertGuideAsync);
         await RunAsyncTest("Feature 6: mDNS _airbridge._tcp.local Peer Radar Protocol + Live PC-to-PC SHA-256 File & Text Transfer", TestMdnsPeerRadarAndPcToPcTransferAsync);
         await RunAsyncTest("Multi-Language (zh/en/ja): Dictionary Completeness, Format Placeholders, Host Sync & Localized /cert-guide", TestMultiLanguageLocalizationAsync);
+        await RunAsyncTest("Video Transfer Resilience: Client maxChunkSize Cap, Idempotent /complete Retry & Antivirus Lock Recovery", TestVideoTransferResilienceAsync);
 
         Console.WriteLine();
         Console.WriteLine($"Summary: {_passed} passed, {_failed} failed.");
@@ -1642,6 +1643,212 @@ internal static class Program
             string enGuide = await httpCompanion.GetStringAsync("/cert-guide?lang=en");
             Assert(enGuide.Contains("lang=\"en\"") && enGuide.Contains("Root CA") && enGuide.Contains("/ca.cer"),
                 "/cert-guide?lang=en should render English guide");
+        }
+        finally
+        {
+            await server.StopAsync();
+            if (Directory.Exists(tempRoot)) { try { Directory.Delete(tempRoot, true); } catch { } }
+        }
+    }
+
+    // =========================================================================
+    // Test 17: Video Transfer Resilience (iOS Chunk Cap, Idempotent Complete, AV Lock)
+    // =========================================================================
+    private static async Task TestVideoTransferResilienceAsync()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "AirBridge_VidRes_" + Guid.NewGuid().ToString("N"));
+        string saveDir = Path.Combine(tempRoot, "Received");
+        Directory.CreateDirectory(saveDir);
+
+        // Even when host is in Turbo mode (32 MB chunks), an iOS client passing maxChunkSize=4MB must receive 4MB chunks
+        var settings = new AppSettings
+        {
+            Port = 0,
+            SaveDirectory = saveDir,
+            Pin = "889900",
+            RequirePin = true,
+            ChunkMode = "turbo"
+        };
+
+        byte[] videoBytes = new byte[9 * 1024 * 1024]; // 9 MB -> 3 chunks (4MB + 4MB + 1MB) when capped at 4MB
+        RandomNumberGenerator.Fill(videoBytes);
+        string expectedSha = Convert.ToHexString(SHA256.HashData(videoBytes)).ToLowerInvariant();
+
+        using var hub = new TransferHub(settings, Path.Combine(tempRoot, "backup.json"), Path.Combine(tempRoot, "history.json"));
+        await using var server = new LanServer(hub);
+
+        try
+        {
+            int port = await server.StartAsync(0);
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+            http.DefaultRequestHeaders.Add("X-AirBridge-Token", "889900");
+
+            const int iosCap = 2 * 1024 * 1024;
+            var initRes = await http.PostAsync("/api/upload/init",
+                new StringContent(JsonSerializer.Serialize(new
+                {
+                    fileName = "4K_Vacation.mov",
+                    totalBytes = videoBytes.Length,
+                    fileKey = $"4K_Vacation.mov|{videoBytes.Length}|1766999999",
+                    maxChunkSize = iosCap
+                }), Encoding.UTF8, "application/json"));
+            Assert(initRes.IsSuccessStatusCode, "Video init failed");
+            using var initDoc = JsonDocument.Parse(await initRes.Content.ReadAsStringAsync());
+            string uploadId = initDoc.RootElement.GetProperty("uploadId").GetString()!;
+            int chunkSize = initDoc.RootElement.GetProperty("chunkSize").GetInt32();
+            int totalChunks = initDoc.RootElement.GetProperty("totalChunks").GetInt32();
+            Assert(chunkSize == iosCap && totalChunks == 5, $"Expected 2MB x 5 chunks under iOS cap, got {chunkSize} x {totalChunks}");
+
+            for (int i = 0; i < totalChunks; i++)
+            {
+                int off = i * chunkSize;
+                int len = Math.Min(chunkSize, videoBytes.Length - off);
+                // Alternate POST (new iOS Safari path with ?close=1 on retry) and PUT (legacy compatibility)
+                HttpResponseMessage chunkRes = (i % 2 == 0)
+                    ? await http.PostAsync($"/api/upload/{uploadId}/chunk?offset={off}&chunkIndex={i}&close=1", new ByteArrayContent(videoBytes, off, len))
+                    : await http.PutAsync($"/api/upload/{uploadId}/chunk?offset={off}&chunkIndex={i}", new ByteArrayContent(videoBytes, off, len));
+                Assert(chunkRes.IsSuccessStatusCode, $"Chunk {i} upload failed: {chunkRes.StatusCode}");
+                Assert(chunkRes.Headers.CacheControl?.NoStore == true, $"Chunk {i} missing Cache-Control: no-store");
+                if (i % 2 == 0)
+                {
+                    Assert(chunkRes.Headers.ConnectionClose == true, $"Chunk {i} with ?close=1 should return Connection: close");
+                }
+            }
+
+            // Simulate Windows Defender briefly holding a read lock on the .part file right at completion
+            string partPath = Directory.GetFiles(saveDir, "*.part").Single();
+            var avLockTask = Task.Run(async () =>
+            {
+                using var avHandle = new FileStream(partPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                await Task.Delay(320);
+            });
+            await Task.Delay(50);
+
+            var complete1 = await http.PostAsync($"/api/upload/{uploadId}/complete",
+                new StringContent(JsonSerializer.Serialize(new { expectedSha256 = expectedSha }), Encoding.UTF8, "application/json"));
+            await avLockTask;
+            Assert(complete1.IsSuccessStatusCode, $"Complete under transient AV lock failed: {complete1.StatusCode}");
+
+            // Simulate Wi-Fi dropping the /complete HTTP response -> client retries POST /complete on same uploadId!
+            var complete2 = await http.PostAsync($"/api/upload/{uploadId}/complete",
+                new StringContent(JsonSerializer.Serialize(new { expectedSha256 = expectedSha }), Encoding.UTF8, "application/json"));
+            Assert(complete2.IsSuccessStatusCode, $"Idempotent /complete retry failed: {complete2.StatusCode}");
+            using var comp2Doc = JsonDocument.Parse(await complete2.Content.ReadAsStringAsync());
+            Assert(comp2Doc.RootElement.GetProperty("fileName").GetString() == "4K_Vacation.mov", "Idempotent complete fileName mismatch");
+            Assert(comp2Doc.RootElement.GetProperty("savedBytes").GetInt64() == videoBytes.Length, "Idempotent complete bytes mismatch");
+
+            string finalPath = Path.Combine(saveDir, "4K_Vacation.mov");
+            Assert(File.Exists(finalPath), "Saved video missing");
+            string actualSha = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(finalPath))).ToLowerInvariant();
+            Assert(actualSha == expectedSha, "Saved video SHA-256 mismatch");
+
+            // Test automatic direct-stream fallback (/api/upload/direct) replacing a stalled chunk session
+            byte[] directBytes = new byte[3 * 1024 * 1024 + 1337];
+            RandomNumberGenerator.Fill(directBytes);
+            string directSha = Convert.ToHexString(SHA256.HashData(directBytes)).ToLowerInvariant();
+
+            var stalledInit = await http.PostAsync("/api/upload/init",
+                new StringContent(JsonSerializer.Serialize(new
+                {
+                    fileName = "IMG_7194.mov",
+                    totalBytes = directBytes.Length,
+                    fileKey = $"IMG_7194.mov|{directBytes.Length}|1766999998",
+                    maxChunkSize = iosCap
+                }), Encoding.UTF8, "application/json"));
+            Assert(stalledInit.IsSuccessStatusCode, "Stalled session init failed");
+            using var stalledDoc = JsonDocument.Parse(await stalledInit.Content.ReadAsStringAsync());
+            string stalledUploadId = stalledDoc.RootElement.GetProperty("uploadId").GetString()!;
+
+            // Upload only chunk 0 to simulate iOS Safari freezing before chunk 1
+            var partialChunk0 = await http.PostAsync($"/api/upload/{stalledUploadId}/chunk?offset=0&chunkIndex=0",
+                new ByteArrayContent(directBytes, 0, iosCap));
+            Assert(partialChunk0.IsSuccessStatusCode, "Stalled chunk 0 failed");
+            Assert(Directory.GetFiles(saveDir, "*.part").Length == 1, "Expected 1 partial .part before direct fallback");
+
+            // Now fall back to POST /api/upload/direct with replaceUploadId + SHA-256 verification
+            string directUrl = $"/api/upload/direct?filename=IMG_7194.mov&totalBytes={directBytes.Length}&sha256={directSha}&replaceUploadId={stalledUploadId}&close=1";
+            var directRes = await http.PostAsync(directUrl, new ByteArrayContent(directBytes));
+            Assert(directRes.IsSuccessStatusCode, $"Direct fallback failed: {directRes.StatusCode} {await directRes.Content.ReadAsStringAsync()}");
+            Assert(directRes.Headers.ConnectionClose == true, "Direct fallback with ?close=1 should return Connection: close");
+
+            string directFinalPath = Path.Combine(saveDir, "IMG_7194.mov");
+            Assert(File.Exists(directFinalPath), "Direct fallback saved file missing");
+            string directActualSha = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(directFinalPath))).ToLowerInvariant();
+            Assert(directActualSha == directSha, "Direct fallback SHA-256 mismatch");
+            Assert(Directory.GetFiles(saveDir, "*.part*").Length == 0, "Old stalled .part/.meta files should be cleaned on direct fallback");
+
+            // Verify index.html injects cache-busting ?v= query string on /app.js & /app.css and sets no-store
+            var homeRes = await http.GetAsync("/");
+            Assert(homeRes.IsSuccessStatusCode, "Home page fetch failed");
+            Assert(homeRes.Headers.CacheControl?.NoStore == true, "Home page missing Cache-Control: no-store");
+            string homeHtml = await homeRes.Content.ReadAsStringAsync();
+            Assert(homeHtml.Contains("/app.js?v=") && homeHtml.Contains("/app.css?v="), "index.html missing cache-busting asset version query");
+
+            // Test dedicated Binary WebSocket Upload Tunnel (/ws/upload/{uploadId}) with fragmented binary delivery + SHA-256!
+            const int wsChunkCap = 1 * 1024 * 1024; // 1 MB iOS cap
+            byte[] wsVideoBytes = new byte[2 * 1024 * 1024 + 54321]; // 3 chunks (1MB + 1MB + 54KB)
+            RandomNumberGenerator.Fill(wsVideoBytes);
+            string wsExpectedSha = Convert.ToHexString(SHA256.HashData(wsVideoBytes)).ToLowerInvariant();
+
+            var wsInitRes = await http.PostAsync("/api/upload/init?close=1",
+                new StringContent(JsonSerializer.Serialize(new
+                {
+                    fileName = "iPhone_WS_4K.mov",
+                    totalBytes = wsVideoBytes.Length,
+                    fileKey = $"iPhone_WS_4K.mov|{wsVideoBytes.Length}|1766999997",
+                    maxChunkSize = wsChunkCap
+                }), Encoding.UTF8, "application/json"));
+            Assert(wsInitRes.IsSuccessStatusCode, "WS upload init failed");
+            Assert(wsInitRes.Headers.ConnectionClose == true, "/api/upload/init?close=1 should return Connection: close");
+            using var wsInitDoc = JsonDocument.Parse(await wsInitRes.Content.ReadAsStringAsync());
+            string wsUploadId = wsInitDoc.RootElement.GetProperty("uploadId").GetString()!;
+            int wsChunkSize = wsInitDoc.RootElement.GetProperty("chunkSize").GetInt32();
+            int wsTotalChunks = wsInitDoc.RootElement.GetProperty("totalChunks").GetInt32();
+            Assert(wsChunkSize == wsChunkCap && wsTotalChunks == 3, $"Expected 1MB x 3 WS chunks, got {wsChunkSize} x {wsTotalChunks}");
+
+            using (var ws = new ClientWebSocket())
+            {
+                await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ws/upload/{wsUploadId}?token=889900"), CancellationToken.None);
+                byte[] ackBuf = new byte[1024];
+
+                for (int idx = 0; idx < wsTotalChunks; idx++)
+                {
+                    int off = idx * wsChunkSize;
+                    int len = Math.Min(wsChunkSize, wsVideoBytes.Length - off);
+                    byte[] frame = new byte[12 + len];
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(0, 4), (uint)idx);
+                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(frame.AsSpan(4, 8), (ulong)off);
+                    Buffer.BlockCopy(wsVideoBytes, off, frame, 12, len);
+
+                    if (idx == 0)
+                    {
+                        // Intentionally split the 12-byte header across fragments (5 bytes + rest) to prove fragment safety!
+                        await ws.SendAsync(new ArraySegment<byte>(frame, 0, 5), WebSocketMessageType.Binary, false, CancellationToken.None);
+                        await ws.SendAsync(new ArraySegment<byte>(frame, 5, frame.Length - 5), WebSocketMessageType.Binary, true, CancellationToken.None);
+                    }
+                    else
+                    {
+                        await ws.SendAsync(new ArraySegment<byte>(frame), WebSocketMessageType.Binary, true, CancellationToken.None);
+                    }
+
+                    var ackRecv = await ws.ReceiveAsync(ackBuf, CancellationToken.None);
+                    Assert(ackRecv.MessageType == WebSocketMessageType.Text, $"Expected text ACK for WS chunk {idx}");
+                    string ackJson = Encoding.UTF8.GetString(ackBuf, 0, ackRecv.Count);
+                    using var ackDoc = JsonDocument.Parse(ackJson);
+                    Assert(ackDoc.RootElement.GetProperty("ok").GetBoolean(), $"WS chunk {idx} ACK ok=false: {ackJson}");
+                    Assert(ackDoc.RootElement.GetProperty("chunkIndex").GetInt32() == idx, $"WS chunk {idx} ACK index mismatch");
+                }
+
+                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
+            }
+
+            var wsComplete = await http.PostAsync($"/api/upload/{wsUploadId}/complete?close=1",
+                new StringContent(JsonSerializer.Serialize(new { expectedSha256 = wsExpectedSha }), Encoding.UTF8, "application/json"));
+            Assert(wsComplete.IsSuccessStatusCode, $"WS upload complete failed: {wsComplete.StatusCode} {await wsComplete.Content.ReadAsStringAsync()}");
+            string wsFinalPath = Path.Combine(saveDir, "iPhone_WS_4K.mov");
+            Assert(File.Exists(wsFinalPath), "WS uploaded video missing");
+            string wsActualSha = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(wsFinalPath))).ToLowerInvariant();
+            Assert(wsActualSha == wsExpectedSha, "WS uploaded video SHA-256 mismatch");
         }
         finally
         {
